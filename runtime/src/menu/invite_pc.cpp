@@ -290,7 +290,7 @@ std::string RegionCode(const std::string& label, const std::string& guild, const
   std::string partial;
   for (const auto& row : rows) {
     if (!row.is_object()) continue;
-    const std::string code = row.value("code", ""), where = row.value("location", "");
+    const std::string code = Text(row, "code"), where = Text(row, "location");
     if (code.empty() || code == "default") continue;
     const std::string c = Squash(code), w = Squash(where);
     if (want == c || want == w) return code;
@@ -323,9 +323,9 @@ void Create(Wanted want) {
   if (r.ok) {
     const nlohmann::json a = nlohmann::json::parse(r.body, nullptr, false);
     if (a.is_object()) {
-      out.code = a.value("code", "");
-      out.matchId = a.value("match_id", "");
-      out.expiresAt = a.value("expires_at", "");
+      out.code = Text(a, "code");
+      out.matchId = Text(a, "match_id");
+      out.expiresAt = Text(a, "expires_at");
     }
     out.ok = !out.code.empty();
   }
@@ -366,9 +366,9 @@ void Resolve(std::string code) {
   if (r.ok) {
     const nlohmann::json a = nlohmann::json::parse(r.body, nullptr, false);
     if (a.is_object()) {
-      out.matchId = a.value("match_id", "");
-      out.mode = a.value("mode", "");
-      out.level = a.value("level", "");
+      out.matchId = Text(a, "match_id");
+      out.mode = Text(a, "mode");
+      out.level = Text(a, "level");
     }
     out.ok = !out.matchId.empty();
   }
