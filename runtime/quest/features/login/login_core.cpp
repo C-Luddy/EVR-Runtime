@@ -9,6 +9,7 @@
 #include <nlohmann/json.hpp>
 
 #include "features/social/social_token.h"
+#include "login/sign_in.h"
 
 namespace evr::quest::login {
 namespace {
@@ -66,27 +67,14 @@ int Backoff(int failures) { return std::min(300, 5 << std::min(failures, 6)); }
 
 std::string DefaultGameConfig() {
     return R"({
-  "apiservice_host": "http://global.echovrce.com:80/api",
-  "configservice_host": "ws://global.echovrce.com:80/config",
-  "loginservice_host": "ws://global.echovrce.com:80/login",
-  "matchingservice_host": "ws://global.echovrce.com:80/matching",
-  "serverdb_host": "ws://global.echovrce.com:80/serverdb",
-  "transactionservice_host": "ws://global.echovrce.com:80/transaction",
-  "publisher_lock": "echovrce"
+    "apiservice_host": "http://g.echovrce.com/api",
+    "configservice_host": "ws://g.echovrce.com:80/config",
+    "loginservice_host": "ws://g.echovrce.com:80/login",
+    "matchingservice_host": "ws://g.echovrce.com:80/matching",
+    "transactionservice_host": "ws://g.echovrce.com:80/transaction",
+    "publisher_lock": "echovrce"
 }
 )";
-}
-
-std::string OldDefaultGameConfig() {
-    json c;
-    c["apiservice_host"] = "https://g.echovrce.com";
-    c["configservice_host"] = "ws://g.echovrce.com:80/config";
-    c["loginservice_host"] = "ws://g.echovrce.com:80/login";
-    c["matchingservice_host"] = "ws://g.echovrce.com:80/matching";
-    c["transactionservice_host"] = "ws://g.echovrce.com:80/transaction";
-    c["serverdb_host"] = "ws://g.echovrce.com:80/serverdb";
-    c["publisher_lock"] = "echovrce";
-    return c.dump(2) + "\n";
 }
 
 ConfigView ReadConfig(const std::string& text) {
@@ -321,14 +309,7 @@ void Session::DropAccess() {
 }
 
 std::string ServerLinkCode(const std::string& t) {
-    const std::size_t a = t.find(">>>");
-    if (a == std::string::npos) return "";
-    const std::size_t b = t.find("<<<", a);
-    if (b == std::string::npos) return "";
-    std::string code;
-    for (std::size_t i = a + 3; i < b; ++i)
-        if (!std::isspace(static_cast<unsigned char>(t[i]))) code += t[i];
-    return CodeOk(code) ? code : "";
+    return evr_sign_in::LinkCode(t);  // PC and Quest agree on which failure this is
 }
 
 bool NeedsWebSignIn(const std::string& t) {
@@ -336,6 +317,11 @@ bool NeedsWebSignIn(const std::string& t) {
     for (const char c : t) flat += c == '\n' ? ' ' : c;
     return flat.find("requires password authentication") != std::string::npos ||
            flat.find("requires password  authentication") != std::string::npos;
+}
+
+std::string ButtonCode(const std::string& serverText, const std::string& webCode) {
+    const std::string server = ServerLinkCode(serverText);
+    return !server.empty() ? server : NeedsWebSignIn(serverText) ? webCode : "";
 }
 
 std::string LinkPage(const std::string& serverText, const std::string& webCode, bool signedIn) {

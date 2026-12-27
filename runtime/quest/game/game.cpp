@@ -22,11 +22,17 @@
 #include "features/cosmetics/cosmetics_quest.h"
 #include "features/createjoin/createjoin_quest.h"
 #include "features/earlyquit/earlyquit_quest.h"
+#include "features/arena/arena_quest.h"
+#include "features/effects/effects_quest.h"
+#include "features/gunvent/gunvent_quest.h"
+#include "features/foveation/foveation_quest.h"
 #include "features/friends/friends.h"
 #include "features/friends/panel_quest.h"
 #include "features/invite/invite_quest.h"
 #include "features/login/login_quest.h"
+#include "features/login/sign_in_quest.h"
 #include "features/party/party_quest.h"
+#include "features/permissions/permissions_quest.h"
 #include "features/regions/guild_row_quest.h"
 #include "features/regions/regions_quest.h"
 #include "features/resources/packages_quest.h"
@@ -45,6 +51,7 @@
 #include "features/drawset/drawset_quest.h"
 #include "features/fullview/fullview_quest.h"
 #include "features/gameheap/gameheap_quest.h"
+#include "features/vkheap/vkheap_quest.h"
 #include "features/nullbuffers/nullbuffers_quest.h"
 #include "features/pipelines/pipelines_quest.h"
 #include "features/profiler/profiler_quest.h"
@@ -182,6 +189,7 @@ Ret DR15GameUpdate(EVR_ARGS) {  // (this, u64)
         if (pass == 1) evr::quest::social::GameThread();
         if (pass == kGoodStartPasses) StartIsGood();
         evr::quest::actors::OnFrame(reinterpret_cast<const void*>(a0)); prof::Lap(prof::kActors);  // where the loaded spaces are listed
+        evr::quest::effects::InArena(evr::quest::arena::OnFrame(reinterpret_cast<const void*>(a0)));  // looks twice a second
         evr::quest::friends::OnFrame(); prof::Lap(prof::kFriends);   // the friends roster adopt
         evr::quest::party::OnFrame(reinterpret_cast<void*>(a0)); prof::Lap(prof::kParty);     // party (after friends, party README)
         evr::quest::updates::OnFrame(); prof::Lap(prof::kUpdates);   // the loader poll, card show/hide
@@ -236,12 +244,14 @@ Ret EventCommon(int id, EVR_ARGS) {
     if (id == kSendComponentEvent && evp && !evr::quest::cdn::AllowEvent(a0, evp)) return Ret{0, 0};  // terminal presses
     const evr::quest::actors::EventScope scope;  // sends inside this one (Orig) are the same event
     if (evp) {
-        // A listener may turn the event into another one's: its symbol (word 0) and its component (word 3).
+        // A listener may turn the event into another one's: its symbol (word 0), its actor (words 1 and 2)
+        // and its component (word 3).
         const auto* e = reinterpret_cast<const uint64_t*>(evp);
-        const uint64_t symbol = e[0], component = e[3];
+        const uint64_t symbol = e[0], space = e[1], actor = e[2], component = e[3];
         if (!scope.Dispatch(a0, evp)) return Ret{0, 0};
         // Not writable: never the stock action.
-        if (evp != a1 && !(WriteEventWord(a1, symbol, e[0]) && WriteEventWord(a1 + 0x18, component, e[3])))
+        if (evp != a1 && !(WriteEventWord(a1, symbol, e[0]) && WriteEventWord(a1 + 0x08, space, e[1]) &&
+                           WriteEventWord(a1 + 0x10, actor, e[2]) && WriteEventWord(a1 + 0x18, component, e[3])))
             return Ret{0, 0};
     }
     timed.Stop();
@@ -595,14 +605,19 @@ void SetUp(const std::string& root) {
     evr::quest::pipelines::Install(h, m.bias, root);  // before the game starts Vulkan (evr-on-pipelines)
     evr::quest::nullbuffers::Install(h, m.bias, root);
     evr::quest::fullview::SetSightSource([] { return evr::quest::cdn::SideBytes("evr_sight.bin"); });
+    evr::quest::fullview::SetCombatSource([] { return evr::quest::cdn::SideBytes("evr_sight_pieces.bin"); });
     evr::quest::fullview::SetMoversSource([] { return evr::quest::cdn::SideBytes("evr_sight_movers.bin"); });
     evr::quest::fullview::SetBlocksSource([] { return evr::quest::cdn::SideBytes("evr_sight_blocks.bin"); });
     evr::quest::fullview::SetPlainSources([] { return evr::quest::cdn::SideBytes("evr_sight_plain_movers.bin"); },
                                           [] { return evr::quest::cdn::SideBytes("evr_sight_plain_blocks.bin"); }, &evr::quest::maps::ChristmasLobby);
     evr::quest::fullview::Install(h, m.bias, root);
     evr::quest::drawset::Install(h, m.bias, root);
+    evr::quest::vkheap::Install(m.bias, root);
     evr::quest::settingspage::Install(h, m.bias);     // before VR starts and the menu loads (evr-on-settingspage)
+    evr::quest::foveation::Install(h);                // Echo's own, in Echo Arena; before VR starts
     evr::quest::quit::Install(h, m.bias, root);       // the menu's QUIT closes the game
+    evr::quest::effects::Install(h, m.bias, root);    // no particle effect plays on at 0,0,0 without its actor
+    evr::quest::gunvent::Install(h, m.bias);          // the player's gun hears its own vent
     evr::quest::profiler::SetViewSource(&evr::quest::fullview::View);
     evr::quest::profiler::SetPoolSource(&evr::quest::gameheap::Free);
     evr::quest::profiler::Install(h, m.bias, root);   // evr-on-profiler
@@ -645,6 +660,7 @@ void SetUp(const std::string& root) {
         return done == evr::quest::cdn::Transfer::Done ? body : std::string();
     });
     evr::quest::updates::Install(root);     // menu-level edits (dry run in stage A); needs the registry above
+    evr::quest::login::InstallSignIn(h, m.bias);  // after the friends panel's and the updates card's menu edits
     evr::quest::createjoin::Install(root);  // the CREATE / JOIN cards (dry run in stage A)
     // SERVER REGION (lane U2): after resources (its transform registry) and invite; the same token source as invite,
     // set before its Install. Stage B needs evr-on-regions + an address (never on in tests).
@@ -685,7 +701,9 @@ void Start(const std::string& root) {
 
 void LibraryReady() {
     module::Module m;
-    if (!g_opensIn.load() && module::Find("libr15.so", &m)) HookOpens();  // or waits for the thread that is at it
+    if (!module::Find("libr15.so", &m)) return;
+    permissions::Hook(g_root, m.bias);  // before Android calls the game's start
+    if (!g_opensIn.load()) HookOpens();  // or waits for the thread that is at it
 }
 
 }  // namespace evr::quest::game

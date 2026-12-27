@@ -37,9 +37,11 @@ void OnFrame();
 /// EchoCombat's pack is there for the Christmas lobby's snow only (Part::kEffects): its scripts are not, so no server may
 /// take this client for one that can play Combat. Known once the game has read its data.
 bool CombatForSnowOnly();
-/// The player wants the content `id` (kCombatLobby, or a pack's) from the next start on, or not. Nothing is deleted or downloaded, and
+/// The player wants the content `id` (kCombatLobby, kCdnMaps, or a pack's) from the next start on, or not. Nothing is deleted or downloaded, and
 /// the loader's list changes at once: it is read before this runtime is there. The game runs, so this start counts as good.
 void UseContent(const char* id, bool use);
+/// Who is told the names of the CDN's maps (Settings::mapsListed). Before Start.
+void WhenMapsAreListed(bool (*listener)(const std::vector<std::string>& names));
 /// False: the game must not send this event (a press on a terminal while content downloads). Game-loop thread.
 bool AllowEvent(std::uint64_t space, std::uint64_t event);
 

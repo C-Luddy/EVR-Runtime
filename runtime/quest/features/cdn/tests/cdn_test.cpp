@@ -23,7 +23,10 @@
 #include "features/cdn/cdn_net.h"
 #include "features/cdn/cdn_quest.h"
 #include "features/cdn/cdn_redirect.h"
+#include "features/cdn/cdn_sight.h"
 #include "features/cosmetics/cosmetics_quest.h"
+#include "features/fullview/blocks.h"
+#include "features/fullview/movers.h"
 #include "features/maps/lobby_swap.h"
 #include "features/maps/maps_quest.h"
 #include "features/resources/resources_core.h"
@@ -345,9 +348,14 @@ void Disk(const char* small) {
     s.freeBytes = [](std::uint64_t* n) { return *n = 1000000, true; };
     StartOf(s);
     Work(s, 1);
-    std::uint64_t size = 1;
-    EXPECT(OnDisk(s) == 0 && Parts(s) == 1);  // nothing written; tried again at the next start
-    EXPECT(IsFile(s.dir + "/" + LoadState(s.dir).wanted.begin()->second + ".part", &size) && size == 0);
+    EXPECT(OnDisk(s) == 0 && Parts(s) == 0);  // not even begun
+    EXPECT(CurrentProgress().shortBytes > 1000000 && !evr_cdn::HoldsMatchmaking(CurrentProgress()));
+    // Room is made while the game runs: downloaded then, without a restart.
+    static int asked;
+    asked = 0;
+    s.freeBytes = [](std::uint64_t* n) { return *n = ++asked < 6 ? 1000000 : 1ull << 40, true; };
+    Work(s, 20);
+    EXPECT(OnDisk(s) == 1 && CurrentProgress().shortBytes == 0);
     if (small == nullptr) return;
     // A disk that really is full, though the free space looked fine: 2.5 MB for a 1.5 MB zip that unpacks to 1.5 MB.
     Settings f = Headset("small", "big");
@@ -356,6 +364,7 @@ void Disk(const char* small) {
     StartOf(f);
     Work(f, 1);
     EXPECT(OnDisk(f) == 0 && Parts(f) == 1);  // the download is kept
+    EXPECT(CurrentProgress().shortBytes > 0 && !evr_cdn::HoldsMatchmaking(CurrentProgress()));
     EXPECT(!IsDir(f.dir + "/packs/" + LoadState(f.dir).wanted.begin()->second + ".tmp"));
 }
 
@@ -487,6 +496,44 @@ void RemoveLobbyCombat() {
     EXPECT(Count(ServerLog("good"), "GET quest/dev/content-combat.zip") == gets);
 }
 
+/// "Disable CDN Maps" in the game's menu: every content pack but EchoCombat's goes out of use, on disk they stay.
+void DisableMaps() {
+    Settings s = Headset("nomaps", "good");
+    std::vector<std::string> told;
+    bool back = false;
+    s.mapsListed = [&](const std::vector<std::string>& names) { return told = names, back; };
+    StartOf(s);
+    Work(s, 1);
+    EXPECT((told == std::vector<std::string>{"content-other.zip", "content-xmas.zip"}));  // no Combat, posters or cosmetics
+    EXPECT(BeginStart(s) && StartOf(s).size() == 5);
+    const auto maps = [&](const std::vector<Pack>& packs) {
+        int n = 0;
+        for (const Pack& p : packs) n += IsMap(p.content);
+        return n;
+    };
+    const std::string combat = LoadState(s.dir).wanted.at("quest/dev/content-combat.zip");
+    const auto onlyCombat = [&] {
+        const State st = LoadState(s.dir);
+        return st.inUse.size() == 1 && st.inUse[0].sha256 == combat && st.inUse[0].part == Part::kAll;
+    };
+    SetWanted(kCdnMaps, false);
+    StartIsGood(s);  // UseContent does these two
+    EXPECT(onlyCombat());
+    s.unwanted.insert(kCdnMaps);  // the next start
+    std::vector<Pack> packs = StartOf(s);
+    EXPECT(packs.size() == 3 && maps(packs) == 0 && onlyCombat());
+    Work(s, 1);
+    EXPECT(onlyCombat() && IsDir(s.dir + "/packs/" + LoadState(s.dir).wanted.at("quest/dev/content-xmas.zip")));
+    const int gets = Count(ServerLog("good"), "GET quest/dev/content-xmas.zip");
+    back = true;  // a new map: in this same run the list for the next start has them all again
+    Work(s, 1);
+    EXPECT(LoadState(s.dir).inUse.size() == 3);
+    packs = StartOf(s);
+    EXPECT(maps(packs) == 0);  // this run keeps what it began with
+    s.unwanted.clear();
+    EXPECT(maps(StartOf(s)) == 2 && Count(ServerLog("good"), "GET quest/dev/content-xmas.zip") == gets);
+}
+
 /// A switch file of EchoCombat's, set without writing it.
 void EmptySwitch() {
     ResetRedirectForTests();
@@ -499,6 +546,28 @@ void EmptySwitch() {
     std::fclose(std::fopen(path.c_str(), "w"));
     EXPECT(Resolve(path.c_str()).empty());  // the player's own
     std::remove(path.c_str());
+    ResetRedirectForTests();
+}
+
+/// "Combat Particles" Off: the library finds none of these, wherever they come from.
+void HiddenEffects() {
+    ResetRedirectForTests();
+    const std::string dir = g_dir + "/media/files/afk", own = dir + "/fxvfx.on";
+    MakeFolders(dir);
+    InUse u;
+    u.side["pfx.on"] = u.side["fxdecal.on"] = "/of/a/pack";
+    EXPECT(SetInUse(std::move(u)));
+    std::fclose(std::fopen(own.c_str(), "w"));
+    EXPECT(OwnPath("/data/data/com.a.b/files/afk/x.on", 10194).empty() && OwnPath("/sdcard/x", 1010194).empty());
+    EXPECT(OwnPath("/data/data/com.a.b/files/afk/x.on", 1010194) == "/data/user/10/com.a.b/files/afk/x.on");
+    EXPECT(Resolve((dir + "/pfx.on").c_str()) == "/of/a/pack" && Resolve(own.c_str()).empty());
+    HideEffects();
+    for (const char* n : {"/pfx.on", "/fxvfx.on", "/fxsprite.on", "/volpfx.on"}) {
+        const std::string to = Resolve((dir + n).c_str());
+        EXPECT(!to.empty() && ::access(to.c_str(), F_OK) != 0);
+    }
+    EXPECT(Resolve((dir + "/fxdecal.on").c_str()) == "/of/a/pack" && Resolve((dir + "/pfxlowq.off").c_str()).empty());
+    std::remove(own.c_str());
     ResetRedirectForTests();
 }
 
@@ -554,7 +623,7 @@ void Content(const std::string& libs) {
     const std::vector<Pack> packs = StartOf(s);
     const std::string served = s.privateDir + "/served";
     InUse u = BuildInUse(packs, data, served, 12, 24);
-    EXPECT(u.packs.size() == 5 && u.names.size() == 2);
+    EXPECT(u.packs.size() == 5 && u.names.size() == 3);  // two are always there: the lobby poster and the update poster
     EXPECT(u.chassis);  // the cosmetics pack has the set of that name
     const auto read = [&](std::uint64_t type, std::uint64_t name) {
         const auto package = [&](std::uint32_t n) {
@@ -592,8 +661,9 @@ void Content(const std::string& libs) {
     EXPECT(read(fp::kAndroid.payload_type, 0xabcde).size() > 1000);
     EXPECT(u.data.count("manifests/f1125a8b2192945f") == 1);  // content-other's own set, as it is
     EXPECT(u.side.count("season.xmas") == 0 && u.side.count("xmasfx.on") == 1);  // never the marker, only its effects
-    EXPECT(u.side.size() == 7 && Text(u.side["decals.bin"]) == "decals of xmas");
+    EXPECT(u.side.size() == 9 && Text(u.side["decals.bin"]) == "decals of xmas");
     EXPECT(Text(u.side["evr_sight.bin"]) == "seen with combat" && u.side.count("evr_sight_movers.bin") == 0);
+    EXPECT(Text(u.side["evr_sight_pieces.bin"]) == "combat's pieces");
     EXPECT(HashFile(data + "/" + stock) == before);
 
     std::vector<Pack> one;
@@ -605,6 +675,30 @@ void Content(const std::string& libs) {
     std::vector<Pack> snow = packs;  // combat is removed, its pack is there for the snow: its rooms are not
     for (Pack& p : snow) p.part = p.content == "combat" ? Part::kEffects : Part::kAll;
     EXPECT(Text(BuildInUse(snow, data, served, 12, 24).side["evr_sight.bin"]) == "seen");
+    EXPECT(BuildInUse(snow, data, served, 12, 24).side.count("evr_sight_pieces.bin") == 0);
+    {   // the runtime's own tables: only with the very packs they were made for, and all of combat's
+        std::vector<Pack> live = packs;
+        for (Pack& p : live)
+            if (p.content == "combat") p.sha256 = kSightCombat;
+            else if (p.content == "xmas") p.sha256 = kSightChristmas;
+        EXPECT(!BuildInUse(packs, data, served, 12, 24).ownSight && BuildInUse(live, data, served, 12, 24).ownSight);
+        for (const Part part : {Part::kEffects, Part::kNoLobby}) {
+            std::vector<Pack> less = live;
+            for (Pack& p : less) p.part = p.content == "combat" ? part : Part::kAll;
+            EXPECT(!BuildInUse(less, data, served, 12, 24).ownSight);
+        }
+        for (Pack& p : live)
+            if (p.content == "xmas") p.sha256[0] = '0';
+        EXPECT(!BuildInUse(live, data, served, 12, 24).ownSight);
+        fullview::Sight wall, pieces;
+        fullview::Movers movers;
+        fullview::Blocks blocks;
+        EXPECT(wall.Read(OwnSight("evr_sight.bin")) && wall.Pieces() == 950);
+        EXPECT(pieces.Read(OwnSight("evr_sight_pieces.bin")) && pieces.Pieces() == 974);
+        EXPECT(movers.Read(OwnSight("evr_sight_movers.bin")) && movers.Parts() == 82);
+        EXPECT(blocks.Read(OwnSight("evr_sight_blocks.bin")) && blocks.Count() == 2030);
+        EXPECT(OwnSight("evr_sight_plain_movers.bin").empty() && OwnSight("decals.bin").empty());
+    }
     // Without the lobby's section: Combat's own and what it changes elsewhere are there, the lobby is the game's.
     std::vector<Pack> section = packs;
     for (Pack& p : section) p.part = p.content == "combat" ? Part::kNoLobby : Part::kAll;
@@ -618,7 +712,7 @@ void Content(const std::string& libs) {
     EXPECT(none.packs.empty() && none.data.empty() && none.side.empty());
     ::truncate((one[0].dir + "/data/rad15/android/packages/48037dc70b0ecab2_1").c_str(), 3);
     none = BuildInUse(one, data, served, 1, 1);  // a file cut short: all of the pack is off
-    EXPECT(none.packs.empty() && none.side.empty() && none.names.size() == 1);
+    EXPECT(none.packs.empty() && none.side.empty() && none.names.size() == 2);
 
     EXPECT(none.christmas.plan.empty());
 
@@ -823,6 +917,22 @@ void Terminal(const std::string& libs) {
     EXPECT(flags[2] == 1 && AllowEvent(addr(space), event(press)));
     find(1, 2);
     EXPECT(*finds == 2);
+    // The storage is too full for a download: said, and nothing is held.
+    evr_cdn::Progress full;
+    full.shortBytes = 1166ull << 20;
+    SetProgressForTests(full);
+    frame();
+    EXPECT(std::strcmp(text, "STORAGE FULL: FREE 2 GB") == 0 && *sends == 2);
+    set(addr(system), 0x70001, item, "PUBLIC MATCH");
+    EXPECT(std::strcmp(text, "STORAGE FULL: FREE 2 GB") == 0);
+    set(addr(system), 0x70001, 7, "Matchmaking Lockout");
+    EXPECT(std::strcmp(text, "Matchmaking Lockout") == 0);
+    status(0, flags);
+    find(1, 2);
+    EXPECT(flags[2] == 1 && AllowEvent(addr(space), event(press)) && *finds == 3);
+    SetProgressForTests({});
+    frame();
+    EXPECT(std::strcmp(text, "PUBLIC MATCH") == 0 && *sends == 2);
     // Someone leaves the party: the line about them goes, once, and the scripts are asked to write what still holds.
     static std::vector<std::pair<std::uint64_t, std::string>> written;
     evr::quest::uitext::Targets t;
@@ -852,7 +962,7 @@ void Terminal(const std::string& libs) {
     frame();
     EXPECT(written.size() == 1);
     find(1, 2);
-    EXPECT(*finds == 3);  // no terminal here: a search is not held
+    EXPECT(*finds == 4);  // no terminal here: a search is not held
     SetProgressForTests({});
     frame();
 }
@@ -958,7 +1068,9 @@ int main(int argc, char** argv) {
     Starts();
     RemoveCombat();
     RemoveLobbyCombat();
+    DisableMaps();
     EmptySwitch();
+    HiddenEffects();
     SpeedSwitches();
     Content(libs);
     Textures(real);

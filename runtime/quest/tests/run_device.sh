@@ -35,6 +35,8 @@ t actors $F/actors/tests/test_actors_quest.cpp $F/actors/actors_quest.cpp $LOG
 t log_writer runtime/tests/core/test_log_writer.cpp
 t log_file runtime/quest/platform/tests/test_log_file.cpp runtime/quest/crash/crash.cpp $LOG $NET
 t freeze runtime/quest/crash/tests/test_freeze.cpp runtime/quest/crash/freeze.cpp runtime/quest/crash/crash.cpp $LOG
+t private_dir runtime/quest/platform/tests/test_private_dir.cpp
+t permissions $F/permissions/tests/test_permissions.cpp $F/permissions/permissions_quest.cpp $HOOK -landroid
 t identity runtime/quest/ovrplatform/tests/test_identity.cpp "$OUT/identity.o"
 t cosmetics $F/cosmetics/tests/test_cosmetics_quest.cpp "$OUT/libzstd.a"
 t createjoin $F/createjoin/tests/test_createjoin_quest.cpp $F/createjoin/createjoin_quest.cpp $LOG
@@ -51,7 +53,8 @@ t friends_panel $F/friends/tests/test_panel_quest.cpp $F/friends/panel_quest.cpp
 t configswitch $F/configswitch/tests/test_configswitch.cpp $F/configswitch/configswitch_quest.cpp runtime/src/menu/config_switch.cpp $F/social/social_token.cpp $NET $HOOK
 t invite_logic $F/invite/tests/test_invite_logic.cpp $F/invite/invite_logic.cpp
 t invite_standin $F/invite/tests/test_invite_standin.cpp $F/invite/invite_logic.cpp $F/invite/invite_quest.cpp $F/uitext/uitext_quest.cpp $NET $LOG
-t login_core $F/login/tests/test_login_core.cpp $F/login/login_core.cpp $F/social/social_token.cpp
+t sign_in $F/login/tests/test_sign_in_quest.cpp $F/login/sign_in_quest.cpp runtime/src/login/sign_in_card.cpp $F/actors/actors_quest.cpp $LOG
+t login_core $F/login/tests/test_login_core.cpp $F/login/login_core.cpp $F/social/social_token.cpp $NET $LOG
 t party_invites $F/party/tests/test_party_invites.cpp
 t party_object $F/party/tests/test_party_object.cpp $F/party/party_object.cpp $LOG
 t pipeline_file $F/pipelines/tests/test_pipeline_file.cpp
@@ -59,6 +62,11 @@ t nullbuffers -Wl,--export-dynamic -lvulkan $F/nullbuffers/tests/test_nullbuffer
 t gameheap $F/gameheap/tests/test_gameheap.cpp $F/gameheap/gameheap_quest.cpp runtime/quest/hook/import_hook.cpp runtime/quest/module/module.cpp $HOOK
 t fullview $F/fullview/tests/test_fullview.cpp $F/fullview/fullview_quest.cpp runtime/quest/hook/import_hook.cpp $HOOK
 t drawset $F/drawset/tests/test_drawset.cpp $F/drawset/drawset_quest.cpp runtime/quest/hook/import_hook.cpp $HOOK
+t vkheap $F/vkheap/tests/test_vkheap.cpp $F/vkheap/vkheap_quest.cpp $HOOK
+t effects $F/effects/tests/test_effects.cpp $F/effects/effects_quest.cpp runtime/quest/hook/import_hook.cpp $HOOK
+t gunvent $F/gunvent/tests/test_gunvent.cpp $F/gunvent/gunvent_quest.cpp runtime/quest/hook/import_hook.cpp $HOOK
+t arena $F/arena/tests/test_arena.cpp $F/arena/arena_quest.cpp $LOG
+t foveation $F/foveation/tests/test_foveation.cpp $F/foveation/foveation_quest.cpp runtime/quest/hook/import_hook.cpp $HOOK
 t xr_layers $F/sharpmenu/tests/test_xr_layers.cpp
 t settingspage $F/settingspage/tests/test_settingspage.cpp $F/settingspage/settingspage_quest.cpp $LOG
 t quit $F/quit/tests/test_quit.cpp $F/quit/quit_quest.cpp $HOOK -landroid

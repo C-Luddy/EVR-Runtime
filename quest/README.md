@@ -21,6 +21,11 @@ The game loads `libvrapi.so`. Ours needs `libevr_loader.so`, so the loader start
 - **`libvrapi.so`** never changes. It passes every VrApi call on: to the `libvrapi.so` of a content pack in use (EchoCombat's)
   when there is one, else to `libevr_vrapi.so`, the OpenXR one.
 - **EVR folder**: `/sdcard/Android/media/<package>/files/EVR`. Files there win over the APK. Uninstalling the game deletes it.
+- **Private folder**: libraries are copied there before they are loaded (the shared folder cannot hold code): `/data/data/<package>` for the
+  headset's first account, `/data/user/<n>/<package>` for a second one (`runtime/quest/platform/private_dir.h`). Never write a fixed
+  `/data/data` anywhere: up to 1.0.2 a second account got plain Echo, with "no runtime could be loaded" in `evr-loader.log`.
+- **Permissions**: with the microphone or storage missing, Android asks before the game starts (`runtime/quest/features/permissions`); the file
+  `evr-off-permissions` in the EVR folder turns that off.
 
 ## Build
 
@@ -45,6 +50,12 @@ by its md5 (`runtime/quest/game/libr15_builds.h`). `patch.json` in the kit lists
 sha256, the byte changes with the hashes before and after, and the permissions to add.
 
 ## Release
+
+The installer's check: `manifest.signed.json` has an entry `kit` (address, size, SHA-256 of `evr-runtime-quest.zip`), so the release
+key covers all of the kit. An installer verifies the signature over the text of `manifest` with the `RELEASE` key of
+`keys/pinned.txt` (Ed25519), checks `channel`, then downloads `kit.url` and compares its SHA-256. It must not enforce `expires`
+(30 days: new installs would stop with no release in that time), and must not fall back to `evr-runtime-quest.zip.sha256`, which
+stays only for older installers. Releases up to 1.0.5 have no `kit`.
 
 `.github/workflows/release.yml`, for both channels. **Every release is for PC and Quest together, with the one number of
 `Cargo.toml`.** A change for PC only still builds the Quest part again: its loader carries the new number, so every headset is

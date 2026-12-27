@@ -30,3 +30,14 @@ TEST(Multiplayer, ReadsTheGamesState) {
   EXPECT_FALSE(mp::RunningIn(0));
   EXPECT_FALSE(mp::RunningInSpace(0));
 }
+
+// Our hook puts a jump over the function's first bytes; an invite join must still find it (0.11.5 to 1.0.6 did not).
+TEST(Multiplayer, BeginIsKnownUnderOurHookOnly) {
+  std::uint8_t code[sizeof(mp::kBeginPrologue)];
+  std::memcpy(code, mp::kBeginPrologue, sizeof(code));
+  EXPECT_TRUE(mp::IsBegin(code, false));
+  code[0] = 0xE9;  // the jump
+  EXPECT_FALSE(mp::IsBegin(code, false));  // another game build, or someone else's hook
+  EXPECT_TRUE(mp::IsBegin(code, true));
+  EXPECT_FALSE(mp::IsBegin(nullptr, true));
+}

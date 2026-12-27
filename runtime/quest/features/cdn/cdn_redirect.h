@@ -17,12 +17,19 @@ bool SetInUse(InUse u);
 /// Where to open `path` instead, or "" (pure but for the look whether a side file of the player's own is there).
 std::string Resolve(const char* path);
 
+/// `path` in the folder of the headset's account that runs the game (uid / 100000), "" when it needs no change.
+std::string OwnPath(const std::string& path, unsigned uid);
+
 /// A content pack's own file afk/<name>, whole; empty: no pack in use has it, or the table is not there yet. Never waits.
 std::string SideBytes(const std::string& name);
 
 /// From now on files/afk/<name> is there and empty for VrApi's library, unless the player has one: a switch file of
 /// EchoCombat's, set without writing into its folder. One name; `name` must stay.
 void ServeEmpty(const char* name);
+
+/// From now on VrApi's library finds none of its files that turn particle effects on, not the player's own either.
+/// Before HookRuntimeOpens: it reads them once, at its start.
+void HideEffects();
 
 /// The same for EchoCombat's CPU and GPU boost (its afk_perflvl_tail.h: combat maps, the lobby and its combat wing, never
 /// an Echo Arena level). A file of the player's own or of a pack in use wins. `folder`: where the one that is not empty

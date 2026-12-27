@@ -12,6 +12,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "features/arena/in_arena.h"
 #include "features/fullview/blocks.h"
 #include "features/fullview/movers.h"
 #include "features/fullview/sight.h"
@@ -89,6 +90,11 @@ std::string (*g_source)() = nullptr;
 // The engine updates every loaded level's system at once, each on a thread of its own.
 std::mutex g_mutex;  // all below, to g_count
 Sight g_sight;
+std::atomic<std::string (*)()> g_combatSource{nullptr};
+Sight g_combatSight;  // the pieces of combat's part, a level of its own with a system of its own
+struct {
+    u32 frames = 0, matched = 0, hidden = 0;
+} g_combatCount;
 std::vector<Point> g_eyes;  // where this frame's views look from
 bool g_used = false;        // g_eyes were read: the next view starts them anew
 bool g_blind = false;       // a view has no such point
@@ -187,6 +193,15 @@ void NoteLook(const Matrix& culling, const Point& eye, bool known) {
 
 constexpr const char* kLobbyName[kLobbies] = {"Christmas", "ordinary"};
 
+/// The tables for use with combat are made together, by drawing: where combat's own is, the others are of that kind too.
+float NearOfTables(int lobby) {
+    static const bool drawn = [] {
+        const auto source = g_combatSource.load();
+        return source != nullptr && !source().empty();
+    }();
+    return lobby == kChristmas && drawn ? Sight::kNearDrawn : Sight::kNear;
+}
+
 void LoadMovers(int lobby) {
     static u32 asks[kLobbies] = {};  // the packs may be in use later than the first frame
     u32& asked = asks[lobby];
@@ -196,6 +211,7 @@ void LoadMovers(int lobby) {
     auto made = std::make_unique<Movers>();
     const bool ok = made->Read(std::move(bytes));
     log::Log("fullview: parts of the %s lobby's lights and hologram that cannot be seen: %s", kLobbyName[lobby], ok ? "known, and not drawn" : "the table is damaged");
+    made->SetNear(NearOfTables(lobby));
     if (ok) g_movers[lobby].store(made.release(), std::memory_order_release);
     else g_moversSource[lobby] = nullptr;
 }
@@ -233,6 +249,7 @@ void LoadBlocks(int lobby) {
     auto made = std::make_unique<Blocks>();
     const bool ok = made->Read(std::move(bytes));
     log::Log("fullview: large models of the %s lobby: %zu draws in %zu blocks%s", kLobbyName[lobby], made->Draws(), made->Count(), ok ? "" : ": the table is damaged");
+    made->SetNear(NearOfTables(lobby));
     if (ok) g_blocks[lobby].store(made.release(), std::memory_order_release);
     else g_blocksSource[lobby] = nullptr;
 }
@@ -249,6 +266,7 @@ u64 KnownMesh(void* mesh) {
 }
 
 void DMeshCopies(void* mesh, void* context, u32 mask, u32 mask2, void* at) {
+    if (arena::Here()) return reinterpret_cast<void (*)(void*, void*, u32, u32, void*)>(g_meshCopies)(mesh, context, mask, mask2, at);
     const u64 before = t_mesh;
     t_mesh = KnownMesh(mesh);
     reinterpret_cast<void (*)(void*, void*, u32, u32, void*)>(g_meshCopies)(mesh, context, mask, mask2, at);
@@ -257,6 +275,7 @@ void DMeshCopies(void* mesh, void* context, u32 mask, u32 mask2, void* at) {
 
 void DDraw(void* data, void* context, u32 a, u32 b) {
     const auto draw = reinterpret_cast<void (*)(void*, void*, u32, u32)>(g_draw);
+    if (arena::Here()) return draw(data, context, a, b);
     const u64 mesh = MeshOf(data);
     if (mesh == 0) return draw(data, context, a, b);
     bool hidden = false;
@@ -266,11 +285,12 @@ void DDraw(void* data, void* context, u32 a, u32 b) {
 }
 
 void DCollect(void* set, void* collector, u32 mask, u32 mask2, int sort, u32 a, u32 b) {
-    if (t_mesh != 0 && !Collect(t_mesh, set)) return;
+    if (t_mesh != 0 && !arena::Here() && !Collect(t_mesh, set)) return;
     reinterpret_cast<void (*)(void*, void*, u32, u32, int, u32, u32)>(g_collect)(set, collector, mask, mask2, sort, a, b);
 }
 
 void DMeshRender(void* mesh, void* context, u32 mask) {
+    if (arena::Here()) return reinterpret_cast<void (*)(void*, void*, u32)>(g_meshRender)(mesh, context, mask);
     if (t_hidden != nullptr)
         for (u64 m : *t_hidden)
             if (m == reinterpret_cast<u64>(mesh)) return;
@@ -281,6 +301,7 @@ void DMeshRender(void* mesh, void* context, u32 mask) {
 }
 
 void DActorMeshes(void* scene, void* context) {
+    if (arena::Here()) return reinterpret_cast<void (*)(void*, void*)>(g_actorMeshes)(scene, context);
     static thread_local std::vector<u64> hidden;
     const Unseen u = UnseenMeshes(scene, &hidden);
     if (u == Unseen::kAll) return;
@@ -324,6 +345,54 @@ void LogParts() {  // every 900 frames
 }
 
 /// Echo's own test for what stands behind walls does nothing on Quest. This is one for the pieces the table knows.
+void PlaceOf(void* frustum, u32 handle, bool box, float* out) {
+    if (!box) {
+        const Sphere s = g_sphere(frustum, handle);
+        return void(std::memcpy(out, s.v, sizeof s.v));
+    }
+    if (!HasBox(frustum, handle)) return void(std::memset(out, 0, 16));  // matches no piece: it stays
+    const Box b = g_box(frustum, handle);
+    float half = 0;
+    for (int k = 0; k < 3; ++k) {
+        const float h = (b.v[k + 3] - b.v[k]) / 2;
+        out[k] = b.v[k] + h, half += h * h;
+    }
+    out[3] = std::sqrt(half);
+}
+
+/// The same for combat's part: only beside the Christmas lobby, whose walls the table was made with. g_mutex is held.
+bool HideCombat(void* system) {
+    const auto source = g_combatSource.load();
+    if (source == nullptr) return false;
+    if (g_combatSight.Pieces() == 0) {
+        std::string bytes = source();
+        if (bytes.empty()) return g_combatSource.store(nullptr), false;  // the packs are in use by now: the wall table came from them
+        const bool ok = g_combatSight.Read(std::move(bytes));
+        log::Log("fullview: what cannot be seen of combat's part: %s", ok ? "known, and not drawn" : "the table is damaged");
+        if (!ok) g_combatSource.store(nullptr);
+        g_combatSight.SetNear(Sight::kNearDrawn);
+        return false;
+    }
+    u16 listed = 0;
+    std::memcpy(&listed, static_cast<u8*>(system) + kCount, 2);
+    if (listed * 2u < g_combatSight.Pieces() || g_blind || g_eyes.empty()) return false;
+    if (Now() - g_levelAt.load(std::memory_order_relaxed) > kLevelFresh) return false;
+    static std::vector<std::uint8_t> seen;
+    seen.clear();
+    for (const Point& p : g_eyes)
+        if (!g_combatSight.AddSeen(p, &seen)) return false;
+    u32 matched = 0;
+    const u32 hidden = HidePieces(system, g_combatSight, seen, &PlaceOf, &matched);
+    if (matched == 0) return false;
+    g_combatCount.matched += matched, g_combatCount.hidden += hidden;
+    if (++g_combatCount.frames == 900) {
+        log::Log("fullview: %u of %u pieces of combat's part cannot be seen and were not drawn (average)", g_combatCount.hidden / 900,
+                 g_combatCount.matched / 900);
+        g_combatCount = {};
+    }
+    return true;
+}
+
 /// True: this is the table's level and its masks are written.
 bool HideUnseen(void* system) {
     std::lock_guard<std::mutex> hold(g_mutex);
@@ -335,12 +404,14 @@ bool HideUnseen(void* system) {
         std::string bytes = g_source();
         if (bytes.empty()) return false;
         const bool ok = g_sight.Read(std::move(bytes));
+        g_sight.SetNear(NearOfTables(kChristmas));
         log::Log("fullview: what stands behind the Christmas lobby's walls: %s", ok ? "known, and not drawn" : "the table is damaged");
         if (!ok) g_sphere = nullptr;
         return false;
     }
     u16 listed = 0;
     std::memcpy(&listed, static_cast<u8*>(system) + kCount, 2);
+    if (HideCombat(system)) return true;
     if (listed * 2u < g_sight.Pieces()) return false;  // another level's
     static std::vector<std::uint8_t> seen;
     seen.clear();
@@ -352,20 +423,7 @@ bool HideUnseen(void* system) {
     if (known) {
         ++g_count.known;
         const u32 matched = g_count.matched;
-        const u32 hidden = HidePieces(system, g_sight, seen, [](void* frustum, u32 handle, bool box, float* out) {
-            if (!box) {
-                const Sphere s = g_sphere(frustum, handle);
-                return void(std::memcpy(out, s.v, sizeof s.v));
-            }
-            if (!HasBox(frustum, handle)) return void(std::memset(out, 0, 16));  // matches no piece: it stays
-            const Box b = g_box(frustum, handle);
-            float half = 0;
-            for (int k = 0; k < 3; ++k) {
-                const float h = (b.v[k + 3] - b.v[k]) / 2;
-                out[k] = b.v[k] + h, half += h * h;
-            }
-            out[3] = std::sqrt(half);
-        }, &g_count.matched, &g_count.best);
+        const u32 hidden = HidePieces(system, g_sight, seen, &PlaceOf, &g_count.matched, &g_count.best);
         g_count.hidden += hidden;
         wrote = g_count.matched != matched;
         if (wrote) {
@@ -409,7 +467,7 @@ void Measure() {
 
 void DCameras(u8* canvas, void* nodes) {
     reinterpret_cast<void (*)(u8*, void*)>(g_cameras)(canvas, nodes);
-    if (g_vr() == 0) return;
+    if (arena::Here() || g_vr() == 0) return;
     if (g_frame++ % 90 == 0) Measure();
     for (int lobby = 0; lobby < kLobbies; ++lobby) LoadMovers(lobby), LoadBlocks(lobby);
     if (g_frame % 900 == 0 && LobbyNow(Now()) == kPlain) LogParts();
@@ -431,6 +489,7 @@ void DCameras(u8* canvas, void* nodes) {
 }
 
 void DOcclusion(void* self) {
+    if (arena::Here()) return reinterpret_cast<void (*)(void*)>(g_occlusion)(self);
     // Off (as in the lobby), Echo hides by the stock lobby's own sight data, with tasks that write the masks later. In the
     // table's level the table takes its place: the original does not run, or its tasks would write over ours.
     const bool on = g_occlusionOn() != 0;
@@ -607,6 +666,7 @@ int View(float* eye) {
 }
 
 void SetSightSource(std::string (*source)()) { g_source = source; }
+void SetCombatSource(std::string (*source)()) { g_combatSource = source; }
 void SetMoversSource(std::string (*source)()) { g_moversSource[kChristmas] = source; }
 void SetBlocksSource(std::string (*source)()) { g_blocksSource[kChristmas] = source; }
 void SetPlainSources(std::string (*movers)(), std::string (*blocks)(), bool (*isChristmas)()) {
@@ -626,6 +686,19 @@ void SetBlocksForTest(const Blocks* blocks, std::vector<Look> looks, bool level)
     JoinBlocks();
     g_looksAt.store(g_looks.empty() ? 0 : Now());
     g_levelAt.store(level ? Now() : 0);
+}
+
+bool HideCombatForTest(void* system, std::string (*source)(), float x, float y, float z, bool lobby, void (*place)(std::uint32_t handle, float* sphere)) {
+    static void (*s_place)(std::uint32_t, float*);
+    s_place = place;
+    g_sphere = [](void*, u64 handle) {
+        Sphere s;
+        return s_place(u32(handle), s.v), s;
+    };
+    std::lock_guard<std::mutex> hold(g_mutex);
+    g_combatSource = source, g_blind = false, g_eyes.assign(1, {x, y, z});
+    g_levelAt.store(lobby ? Now() : 0);
+    return HideCombat(system);
 }
 
 void SetForTest(const Movers* movers, std::vector<Look> looks, bool level) {

@@ -29,6 +29,9 @@ void PrepareServer();
 /// The unpacked folders of the packs in use, in path order. Valid after Prepare.
 const std::vector<std::string>& PackDirs();
 
+/// Whether the map in place for `level` (its 64-bit symbol) came from the CDN, and is not one of the player's own. Valid after Prepare.
+bool IsCdnMap(std::uint64_t level);
+
 /// Starts the download worker.
 void StartDownloads();
 

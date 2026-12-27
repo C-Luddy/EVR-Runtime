@@ -12,7 +12,7 @@ Can Everything() {
   c.sizes = SizesFor("eureka");
   c.now = {1680, 1760};
   c.rates = {72.f, 80.f, 90.f, 120.f};
-  c.hands = c.combat = true;
+  c.hands = c.combat = c.maps = true;
   return c;
 }
 const Row& Of(const std::vector<Row>& rows, Option o) {
@@ -26,11 +26,11 @@ const Row& Of(const std::vector<Row>& rows, Option o) {
 
 TEST(EvrSettings, NothingPickedShowsTheGameAsItIs) {
   const auto rows = Rows(Picks{}, Everything());
-  ASSERT_EQ(rows.size(), 4u);
+  ASSERT_EQ(rows.size(), 6u);
   EXPECT_EQ(rows[0].values[1], "Low");
   EXPECT_EQ(rows[0].shown, 1);
   EXPECT_EQ(rows[1].values, (std::vector<std::string>{"Automatic", "72 Hz", "80 Hz", "90 Hz", "120 Hz"}));
-  for (std::size_t i = 1; i < 4; ++i) EXPECT_EQ(rows[i].shown, 0);
+  for (std::size_t i = 1; i < 6; ++i) EXPECT_EQ(rows[i].shown, rows[i].option == Option::kRemoveEffects ? 1 : 0);  // particles are on
   for (const Row& r : rows) {
     EXPECT_LE(std::string(r.path).size(), kMaxText);
     EXPECT_LE(std::string(r.name).size(), kMaxText);
@@ -43,14 +43,14 @@ TEST(EvrSettings, WhatCannotWorkHasNoRow) {
   Can c = Everything();
   c.rates = {72.f};  // one rate is no choice
   c.sizes = SizesFor("some-other-headset");
-  c.combat = false;
+  c.combat = c.maps = false;
   const auto rows = Rows(Picks{}, c);
   ASSERT_EQ(rows.size(), 1u);
   EXPECT_EQ(rows[0].option, Option::kHands);
 }
 
 TEST(EvrSettings, EveryPickSurvivesARestart) {
-  for (std::size_t row = 0; row < 4; ++row)
+  for (std::size_t row = 0; row < 6; ++row)
     for (std::size_t v = 0; v < Rows(Picks{}, Everything())[row].values.size(); ++v) {
       Picks p;
       ASSERT_TRUE(Pick(Rows(p, Everything())[row], v, &p));
@@ -74,6 +74,21 @@ TEST(EvrSettings, ADamagedFileIsNoPick) {
   EXPECT_EQ(ParsePicks(R"({"refresh_rate":99999999999,"resolution":"Huge"})"), Picks{});
   EXPECT_TRUE(ParsePicks(R"({"combat":false})").removeCombat);
   EXPECT_FALSE(ParsePicks(R"({"combat":true})").removeCombat);
+  EXPECT_TRUE(ParsePicks(R"({"combat_effects":false})") == [] { Picks p; p.removeEffects = true; return p; }());
+}
+
+TEST(EvrSettings, CombatParticlesOffTakesThemAway) {
+  Picks p;
+  const Row on = Of(Rows(p, Everything()), Option::kRemoveEffects);
+  EXPECT_EQ(on.values, (std::vector<std::string>{"Off", "On"}));
+  EXPECT_EQ(on.shown, 1);
+  ASSERT_TRUE(Pick(on, 0, &p));
+  EXPECT_TRUE(p.removeEffects);
+  EXPECT_FALSE(nlohmann::json::parse(WritePicks(p, "{}"))["combat_effects"].get<bool>());
+  // Who removed them under the old wording sees Off now.
+  EXPECT_EQ(Of(Rows(ParsePicks(R"({"combat_effects":false})"), Everything()), Option::kRemoveEffects).shown, 0);
+  ASSERT_TRUE(Pick(on, 1, &p));
+  EXPECT_FALSE(p.removeEffects);
 }
 
 TEST(EvrSettings, KeepsWhatItDoesNotKnow) {
@@ -141,18 +156,69 @@ TEST(EvrSettings, PalmsTurnAboutTheForearm) {
 
 TEST(EvrSettings, ThePageLooksLikeTheGamesOwn) {
   const auto j = nlohmann::json::parse(PageJson(Rows(Picks{}, Everything())));
+  ASSERT_EQ(j["pages"].size(), 2u);
+  EXPECT_EQ(j["pages"][0]["name"], "EVR-Runtime 1/2");
+  EXPECT_EQ(j["pages"][1]["name"], "EVR-Runtime 2/2");
+  ASSERT_EQ(j["pages"][0]["rows"].size(), 5u);  // the menu has no room for more
+  ASSERT_EQ(j["pages"][1]["rows"].size(), 1u);
+  EXPECT_EQ(j["pages"][1]["rows"][0]["name"], "Disable CDN Maps (Requires Restart)");
+  for (const auto& page : j["pages"])
+    for (const auto& r : page["rows"]) {
+      EXPECT_EQ(r["type"], "STRING ARRAY");
+      EXPECT_LT(r["idx"].get<std::size_t>(), r["values"].size());
+    }
+}
+
+TEST(EvrSettings, OnePageHasNoNumber) {
+  Can pc;
+  pc.maps = pc.mapsLive = true;
+  auto j = nlohmann::json::parse(PageJson(Rows(Picks{}, pc)));
   ASSERT_EQ(j["pages"].size(), 1u);
   EXPECT_EQ(j["pages"][0]["name"], "EVR-Runtime");
-  ASSERT_EQ(j["pages"][0]["rows"].size(), 4u);
-  for (const auto& r : j["pages"][0]["rows"]) {
-    EXPECT_EQ(r["type"], "STRING ARRAY");
-    EXPECT_LT(r["idx"].get<std::size_t>(), r["values"].size());
-  }
+  EXPECT_EQ(j["pages"][0]["rows"][0]["name"], "Disable CDN Maps");
+  Can c = Everything();
+  c.maps = false;
+  j = nlohmann::json::parse(PageJson(Rows(Picks{}, c)));
+  ASSERT_EQ(j["pages"].size(), 1u);
+  EXPECT_EQ(j["pages"][0]["name"], "EVR-Runtime");
+}
+
+TEST(EvrSettings, ANewMapTurnsTheMapsBackOn) {
+  Picks p;
+  EXPECT_EQ(MapsListed({"xmas.kfclvl", "xmas-arena-wing.kfclvl"}, &p), "");
+  EXPECT_FALSE(p.disableMaps);
+  ASSERT_TRUE(Pick(Of(Rows(p, Everything()), Option::kDisableMaps), 1, &p));
+  p = ParsePicks(WritePicks(p, "{}"));  // the next start
+  ASSERT_TRUE(p.disableMaps);
+  EXPECT_EQ(MapsListed({"xmas-arena-wing.kfclvl", "xmas.kfclvl"}, &p), "");  // the same ones, new versions or not
+  EXPECT_TRUE(p.disableMaps);
+  EXPECT_EQ(MapsListed({"easter.kfclvl", "xmas-arena-wing.kfclvl", "xmas.kfclvl"}, &p), "easter.kfclvl");
+  EXPECT_FALSE(p.disableMaps);
+  EXPECT_FALSE(p.removeCombat);
+  p.disableMaps = true;  // by hand again: it stays
+  EXPECT_EQ(MapsListed({"easter.kfclvl", "xmas-arena-wing.kfclvl", "xmas.kfclvl"}, &p), "");
+  EXPECT_TRUE(p.disableMaps);
+  EXPECT_EQ(MapsListed({"easter.kfclvl"}, &p), "");  // Christmas is over
+  EXPECT_TRUE(p.disableMaps);
+  EXPECT_EQ(MapsListed({"easter.kfclvl", "xmas.kfclvl"}, &p), "xmas.kfclvl");  // and comes again
+  EXPECT_FALSE(p.disableMaps);
+}
+
+TEST(EvrSettings, MapsTurnedOffBeforeTheCdnWasEverRead) {
+  Picks p;
+  p.disableMaps = true;
+  EXPECT_EQ(MapsListed({"xmas.kfclvl"}, &p), "");  // nothing to compare with: none of them is news
+  EXPECT_TRUE(p.disableMaps);
+  EXPECT_EQ(MapsListed({}, &p), "");
+  EXPECT_EQ(MapsListed({"xmas.kfclvl"}, &p), "xmas.kfclvl");
+  EXPECT_FALSE(ParsePicks(R"({"cdn_maps":"no","known_maps":7})").mapsKnown);
+  EXPECT_EQ(ParsePicks(R"({"known_maps":["b","a","b",3]})").knownMaps, (std::vector<std::string>{"a", "b"}));
 }
 
 TEST(EvrSettings, OnlyTheMenuGetsItAndOnce) {
   EXPECT_TRUE(IsMenu({"ECHO COMBAT", "GAMEPLAY (1/2)", "AUDIO"}));
   EXPECT_FALSE(IsMenu({"SOCIAL"}));
   EXPECT_FALSE(IsMenu({"GAMEPLAY (1/2)", "AUDIO", "EVR-Runtime"}));
+  EXPECT_FALSE(IsMenu({"GAMEPLAY (1/2)", "AUDIO", "EVR-Runtime 1/2", "EVR-Runtime 2/2"}));
   EXPECT_FALSE(IsMenu({}));
 }

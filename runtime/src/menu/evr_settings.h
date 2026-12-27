@@ -1,12 +1,13 @@
-// menu/evr_settings.h: the page "EVR-Runtime" of the game's settings menu, without the game: which options there are, what they
-// are called, what the player picked and how that is kept. Quest: runtime/quest/features/settingspage.
+// menu/evr_settings.h: the pages "EVR-Runtime" of the game's settings menu, without the game: which options there are, what they
+// are called, what the player picked and how that is kept. Quest: runtime/quest/features/settingspage; PC: settings_page_pc.cpp.
 //
-// The page is data to the game: it builds its pages from a JSON file, so ours is one more entry of "pages" (PageJson). Every
+// A page is data to the game: it builds its pages from a JSON file, so ours are more entries of "pages" (PageJson). Every
 // option is a "STRING ARRAY" row, a list of texts and the index of the one shown.
 //
-// Kept in <EVR folder>/evr-settings.json, apart from config.json (that one is the player's own and may hold private data):
+// Kept in evr-settings.json in the EVR folder (PC: plugins), apart from config.json (that one is the player's own and may hold private data):
 //   {"resolution": "High", "refresh_rate": 90, "hands": "palms", "combat": false}
 // A key that is missing was never picked, and then nothing of the game is changed. "combat" is the key config.json has too.
+// "cdn_maps": false is "Disable CDN Maps", "known_maps" the maps the CDN had when it was last read (MapsListed).
 #pragma once
 
 #include <algorithm>
@@ -14,6 +15,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -140,8 +142,13 @@ struct Picks {
     int refreshRate = 0;        // Hz; 0: automatic
     int hands = -1;             // Hands; -1: never picked
     bool removeCombat = false;  // the lobby's Combat section only; Combat can still be played
+    bool removeEffects = false; // every particle effect EchoCombat adds, everywhere
+    bool disableMaps = false;   // the maps of the CDN (the Christmas lobby); never EchoCombat, posters or cosmetics
+    bool mapsKnown = false;     // knownMaps was read from the CDN at least once
+    std::vector<std::string> knownMaps;  // sorted, each once
     bool operator==(const Picks& o) const {
-        return resolution == o.resolution && refreshRate == o.refreshRate && hands == o.hands && removeCombat == o.removeCombat;
+        return resolution == o.resolution && refreshRate == o.refreshRate && hands == o.hands && removeCombat == o.removeCombat &&
+               removeEffects == o.removeEffects && disableMaps == o.disableMaps && mapsKnown == o.mapsKnown && knownMaps == o.knownMaps;
     }
 };
 
@@ -163,6 +170,15 @@ inline Picks ParsePicks(const std::string& text) {
         if (hz >= 30 && hz <= 240) p.refreshRate = static_cast<int>(hz);
     }
     if (const auto it = j.find("combat"); it != j.end() && it->is_boolean()) p.removeCombat = !it->get<bool>();
+    if (const auto it = j.find("combat_effects"); it != j.end() && it->is_boolean()) p.removeEffects = !it->get<bool>();
+    if (const auto it = j.find("cdn_maps"); it != j.end() && it->is_boolean()) p.disableMaps = !it->get<bool>();
+    if (const auto it = j.find("known_maps"); it != j.end() && it->is_array()) {
+        p.mapsKnown = true;
+        for (const auto& name : *it)
+            if (name.is_string()) p.knownMaps.push_back(name.get<std::string>());
+        std::sort(p.knownMaps.begin(), p.knownMaps.end());
+        p.knownMaps.erase(std::unique(p.knownMaps.begin(), p.knownMaps.end()), p.knownMaps.end());
+    }
     return p;
 }
 
@@ -170,17 +186,41 @@ inline Picks ParsePicks(const std::string& text) {
 inline std::string WritePicks(const Picks& p, const std::string& before) {
     nlohmann::json j = nlohmann::json::parse(before, nullptr, false);
     if (!j.is_object()) j = nlohmann::json::object();
-    for (const char* key : {"resolution", "refresh_rate", "hands", "combat"}) j.erase(key);
+    for (const char* key : {"resolution", "refresh_rate", "hands", "combat", "combat_effects", "cdn_maps", "known_maps"}) j.erase(key);
     if (p.resolution >= 0 && p.resolution < static_cast<int>(kLevels.size())) j["resolution"] = kLevels[static_cast<std::size_t>(p.resolution)];
     if (p.refreshRate > 0) j["refresh_rate"] = p.refreshRate;
     if (p.hands >= 0 && p.hands < static_cast<int>(kHandsKept.size())) j["hands"] = kHandsKept[static_cast<std::size_t>(p.hands)];
     if (p.removeCombat) j["combat"] = false;
+    if (p.removeEffects) j["combat_effects"] = false;
+    if (p.disableMaps) j["cdn_maps"] = false;
+    if (p.mapsKnown) j["known_maps"] = p.knownMaps;
     return j.dump(1, ' ', false, nlohmann::json::error_handler_t::replace) + "\n";
 }
 
-// ---- the page ----
+// ---- the CDN's maps ----
 
-enum class Option { kResolution, kRefreshRate, kHands, kRemoveCombat };
+/// The CDN was read: `now` are all the maps it has, by name ("xmas.kfclvl"). A name that was not there before is a new map, and
+/// then "Disable CDN Maps" goes back to Off: the player sees the new one, and turns it on again if they want. A new version of
+/// a map they know is not new. Returns that new map's name when it did so. What changed in `p` is to be saved.
+inline std::string MapsListed(std::vector<std::string> now, Picks* p) {
+    std::sort(now.begin(), now.end());
+    now.erase(std::unique(now.begin(), now.end()), now.end());
+    std::string fresh;
+    if (p->disableMaps && p->mapsKnown)
+        for (const std::string& name : now)
+            if (!std::binary_search(p->knownMaps.begin(), p->knownMaps.end(), name)) {
+                fresh = name;
+                p->disableMaps = false;
+                break;
+            }
+    p->mapsKnown = true;
+    p->knownMaps = std::move(now);
+    return fresh;
+}
+
+// ---- the pages ----
+
+enum class Option { kResolution, kRefreshRate, kHands, kRemoveCombat, kRemoveEffects, kDisableMaps };
 
 struct Row {
     Option option;
@@ -198,6 +238,8 @@ struct Can {
     bool hands = false;
     Hands handsNow = Hands::kAsTheyAre;
     bool combat = false;           // there is content to leave out, and config.json does not already do so
+    bool maps = false;             // the same for the CDN's maps
+    bool mapsLive = false;         // they come and go with the next lobby, not the next start
 };
 
 inline std::vector<Row> Rows(const Picks& p, const Can& can) {
@@ -217,8 +259,16 @@ inline std::vector<Row> Rows(const Picks& p, const Can& can) {
         rows.push_back({Option::kHands, "evr|hands", "Flip Hands", {kHandsShown.begin(), kHandsShown.end()}, static_cast<int>(can.handsNow)});
     if (can.combat)
         rows.push_back({Option::kRemoveCombat, "evr|removecombat", "Remove Lobby Combat (Requires Restart)", {"Off", "On"}, p.removeCombat ? 1 : 0});
+    if (can.combat)
+        rows.push_back({Option::kRemoveEffects, "evr|combatparticles", "Combat Particles (Requires Restart)", {"Off", "On"}, p.removeEffects ? 0 : 1});
+    if (can.maps)
+        rows.push_back({Option::kDisableMaps, "evr|disablemaps", can.mapsLive ? "Disable CDN Maps" : "Disable CDN Maps (Requires Restart)", {"Off", "On"},
+                        p.disableMaps ? 1 : 0});
     return rows;
 }
+
+/// The menu shows five rows of a page: these go on the second one.
+inline bool OnSecondPage(Option o) { return o == Option::kDisableMaps; }
 
 /// The player set `row` to its value `index`. False: no such value.
 inline bool Pick(const Row& row, std::uint64_t index, Picks* p) {
@@ -229,23 +279,34 @@ inline bool Pick(const Row& row, std::uint64_t index, Picks* p) {
         case Option::kRefreshRate: p->refreshRate = i == 0 ? 0 : std::atoi(row.values[index].c_str()); break;
         case Option::kHands: p->hands = i; break;
         case Option::kRemoveCombat: p->removeCombat = i == 1; break;
+        case Option::kRemoveEffects: p->removeEffects = i == 0; break;
+        case Option::kDisableMaps: p->disableMaps = i == 1; break;
     }
     return true;
 }
 
-/// {"pages":[{"name":...,"rows":[...]}]} as in the game's menu_settings.json.
-inline std::string PageJson(const std::vector<Row>& rows) {
-    nlohmann::json list = nlohmann::json::array();
+/// The pages, "EVR-Runtime 1/2" and "EVR-Runtime 2/2"; just "EVR-Runtime" where all the rows are of one.
+inline nlohmann::json Pages(const std::vector<Row>& rows) {
+    nlohmann::json lists[2] = {nlohmann::json::array(), nlohmann::json::array()};
     for (const Row& r : rows)
-        list.push_back({{"path", r.path}, {"name", r.name}, {"type", "STRING ARRAY"}, {"idx", r.shown}, {"values", r.values}, {"wrap", true}});
-    return nlohmann::json{{"pages", {{{"name", kPage}, {"rows", std::move(list)}}}}}.dump();
+        lists[OnSecondPage(r.option) ? 1 : 0].push_back(
+            {{"path", r.path}, {"name", r.name}, {"type", "STRING ARRAY"}, {"idx", r.shown}, {"values", r.values}, {"wrap", true}});
+    const bool both = !lists[0].empty() && !lists[1].empty();
+    nlohmann::json pages = nlohmann::json::array();
+    for (int i = 0; i < 2; ++i)
+        if (!lists[i].empty())
+            pages.push_back({{"name", both ? std::string(kPage) + (i == 0 ? " 1/2" : " 2/2") : std::string(kPage)}, {"rows", std::move(lists[i])}});
+    return pages;
 }
 
-/// Which of the game's settings files this is, by its pages' names: only the menu's gets the page, and only once.
+/// {"pages":[{"name":...,"rows":[...]}]} as in the game's menu_settings.json.
+inline std::string PageJson(const std::vector<Row>& rows) { return nlohmann::json{{"pages", Pages(rows)}}.dump(); }
+
+/// Which of the game's settings files this is, by its pages' names: only the menu's gets our pages, and only once.
 inline bool IsMenu(const std::vector<std::string>& pages) {
     bool gameplay = false, audio = false;
     for (const std::string& p : pages) {
-        if (p == kPage) return false;
+        if (p.rfind(kPage, 0) == 0) return false;
         gameplay = gameplay || p.rfind("GAMEPLAY", 0) == 0;
         audio = audio || p == "AUDIO";
     }

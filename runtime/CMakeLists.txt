@@ -48,13 +48,16 @@ add_executable(evr_tests
   tests/cdn/test_cdn_manifest.cpp
   tests/cdn/test_cdn_fetch.cpp
   tests/cdn/test_cdn_progress.cpp
+  tests/cdn/test_cdn_room.cpp
   tests/cdn/test_cdn_content.cpp
   tests/cdn/test_quest_manifest.cpp
   tests/updates/test_news_texture.cpp
   tests/updates/test_offer_art.cpp
   tests/cosmetics/test_cosmetics_items.cpp
   tests/updates/test_updates.cpp
+  tests/updates/test_channel_after_login.cpp
   tests/earlyquit/test_lockout_rules.cpp
+  tests/login/test_meta_replies.cpp
   tests/menu/test_wording.cpp
   tests/menu/test_build_line.cpp
   tests/menu/test_region_labels.cpp
@@ -78,6 +81,8 @@ add_executable(evr_tests
   tests/content/test_content_sets.cpp
   tests/combat/test_manifest_merge.cpp
   tests/combat/test_data_open.cpp
+  tests/login/test_sign_in.cpp
+  tests/effects/test_stray_effects.cpp
   tests/maps/test_lobby_ask.cpp
   tests/maps/test_gpu_guard.cpp
   tests/core/test_gpu_report.cpp
@@ -85,7 +90,9 @@ add_executable(evr_tests
   tests/core/test_root_args.cpp
   tests/core/test_shader_records.cpp
   tests/core/test_gpu_memory.cpp
+  tests/core/test_page_check.cpp
   tests/core/test_listener_threads.cpp src/cdn/cdn_terminal_pc.cpp src/updates/updates_pc.cpp
+  tests/core/test_plugin_guard.cpp
   tests/core/test_launch_args.cpp
   tests/core/test_log_writer.cpp
   tests/core/test_seh.cpp src/core/seh_pc.cpp)
@@ -124,13 +131,13 @@ target_include_directories(evr_core PUBLIC include)
 target_link_libraries(evr_core PUBLIC evr_minhook winhttp)
 
 add_library(evr_runtime SHARED src/runtime_main.cpp src/menu/create_join_pc.cpp src/menu/invite_pc.cpp src/menu/regions_pc.cpp src/menu/config_switch.cpp src/menu/config_switch_pc.cpp
-  src/maps/maps_pc.cpp src/maps/lobby_ask_pc.cpp src/core/gpu_lost_pc.cpp
+  src/effects/effects_pc.cpp src/maps/maps_pc.cpp src/maps/lobby_ask_pc.cpp src/core/gpu_lost_pc.cpp
   src/friends/friends_install_pc.cpp src/friends/friends_panel_resources.cpp src/friends/friends_panel_pc.cpp
   src/friends/menu_friends_pack.cpp src/friends/menu_friends_recents.cpp src/friends/menu_friends_profile.cpp src/friends/menu_friends_avatars.cpp
-  src/social/social_pc.cpp src/login/login_pc.cpp src/login/ovr_platform_pc.cpp src/login/ovr_diag_pc.cpp
+  src/social/social_pc.cpp src/login/login_pc.cpp src/login/sign_in_pc.cpp src/login/sign_in_card.cpp src/login/ovr_platform_pc.cpp src/login/ovr_diag_pc.cpp
   src/login/unlocks_probe_pc.cpp src/cdn/cdn_pc.cpp src/cdn/cdn_store_pc.cpp src/cdn/cdn_terminal_pc.cpp
   src/updates/news_texture_pc.cpp src/updates/updates_pc.cpp
-  src/earlyquit/lockout_pc.cpp src/menu/multiplayer_pc.cpp src/menu/wording_pc.cpp src/menu/queue_pc.cpp
+  src/earlyquit/lockout_pc.cpp src/menu/multiplayer_pc.cpp src/menu/settings_page_pc.cpp src/menu/wording_pc.cpp src/menu/queue_pc.cpp
   src/content/content_pc.cpp src/cosmetics/cosmetics_pc.cpp)
 # Parties (src/party, tablet parties): built into every runtime DLL, stable and beta alike.
 target_sources(evr_runtime PRIVATE src/party/party_pc.cpp)
@@ -147,7 +154,7 @@ endforeach()
 target_sources(evr_runtime PRIVATE src/combat/detours_shim_pc.cpp src/combat/combat_pc.cpp)
 target_include_directories(evr_runtime PRIVATE src/combat/shim src/combat)
 target_link_libraries(evr_runtime PRIVATE ws2_32)
-target_sources(evr_tests PRIVATE tests/combat/test_detours_shim.cpp src/combat/detours_shim_pc.cpp)
+target_sources(evr_tests PRIVATE tests/combat/test_detours_shim.cpp tests/combat/test_gun_event.cpp src/combat/detours_shim_pc.cpp)
 target_include_directories(evr_tests PRIVATE src/combat)
 target_link_libraries(evr_tests PRIVATE evr_minhook)
 set_target_properties(evr_runtime PROPERTIES OUTPUT_NAME "evr-runtime" PREFIX "")
