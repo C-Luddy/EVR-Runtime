@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstring>
 
 #include "evr/core.h"
 
@@ -30,7 +31,20 @@ inline bool RunningInSpace(std::uint64_t space) {
   return RunningIn(*reinterpret_cast<const std::uintptr_t*>(space + 8));
 }
 
+inline constexpr std::uint64_t kBeginVA = 0x1400FDDD0ULL;  // CR15Game::BeginMultiplayer as the menu calls it
+inline constexpr std::uint8_t kBeginPrologue[] = {0x48, 0x83, 0xEC, 0x78, 0x33, 0xC0, 0xC7, 0x44, 0x24, 0x20, 0x00, 0x00, 0x00, 0x00, 0x48, 0x89, 0x44, 0x24, 0x60, 0x48, 0x8D, 0x54, 0x24, 0x20, 0x48, 0x8B};
+
+/// May code call the function at `begin`? Our own hook overwrites its first bytes, so with `hooked` they are not
+/// compared: the hook only went in because they matched (0.11.5 to 1.0.6 refused every invite join over this).
+inline bool IsBegin(const void* begin, bool hooked) {
+  if (begin == nullptr || !evr::IsReadable(begin, sizeof(kBeginPrologue))) return false;
+  return hooked || std::memcmp(begin, kBeginPrologue, sizeof(kBeginPrologue)) == 0;
+}
+
 /// Makes the menu's "begin multiplayer" do nothing while multiplayer runs.
 void Install();
+
+/// Did Install's hook go in?
+bool Hooked();
 
 }  // namespace evr_multiplayer

@@ -10,9 +10,11 @@
 #include <mutex>
 #include <string>
 
+#include "cdn/cdn_store.h"
 #include "evr/core.h"
 #include "maps/gpu_guard_rules.h"
 #include "maps/lobby_ask_rules.h"
+#include "menu/settings_page.h"
 
 namespace evr_maps {
 namespace {
@@ -127,6 +129,14 @@ void OnGameSend(std::uint32_t ip, std::uint16_t port, const void* data, int size
 }
 
 bool AllowReplacement(std::uint64_t level) {
+  if (evr_settings_page::MapsOff() && evr_cdn::IsCdnMap(level)) {
+    if (level == kLobbyLevel) {
+      g_report = 0;
+      g_inLobby = true;
+    }
+    evr::Log(evr::LogLevel::Info, "[EVR.MAPS] level %016llx: stock (Disable CDN Maps is on)", static_cast<unsigned long long>(level));
+    return false;
+  }
   if (IsLobbyWing(level)) return g_report == 1;
   if (level != kLobbyLevel) return true;
   g_report = -1;

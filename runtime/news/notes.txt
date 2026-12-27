@@ -1,3 +1,3 @@
-1.0.6
-- Party: host and queue fixes
-- Quest: early-quit timer, smoother lobby
+1.0.7
+- Settings: turn off CDN maps
+- Fixed: JOIN button (PC), PULSAR vent

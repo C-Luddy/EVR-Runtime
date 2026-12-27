@@ -86,6 +86,7 @@
 #include "content_gate.h"
 #include "evr/core.h"
 #include "links.h"
+#include "gun_event.h"
 #include "nevr/plugin_logger.h"
 
 // Lines go to nEVR's host log, tagged plugin=<config.yaml name> (docs/standards/logging.md, Rule 15).
@@ -2391,6 +2392,44 @@ extern "C" __declspec(dllexport) void *PowerBoost_DamageableCS() { return g_dama
 // VeilNet.dll: this player's weapon slot (MEDIGUN stays in the list while it is selected).
 extern "C" __declspec(dllexport) uint64_t PowerBoost_LocalWeapon() { return g_local_weapon; }
 
+// This player's gun: its heat, 0..1, as its script has it; -1 when that is not found.
+static float OwnGunHeat(uint64_t space) {
+    if (!SpaceById || !SystemsFind || !GetScriptReal || g_weapon_actor[0] == ~0ull) return -1.0f;
+    EVR_TRY {
+        void *gun_space = SpaceById((void *)space, g_weapon_actor[0]);
+        uint64_t *list = gun_space ? SystemsFind(gun_space, NCA_SCRIPT) : nullptr;
+        if (!list) return -1.0f;
+        void **systems = (void **)list[0];
+        for (uint64_t s = 0; s < list[6] && s < 8; ++s) {
+            uint8_t *c = (uint8_t *)systems[s];
+            uint16_t count = *(uint16_t *)(c + 0xf4);
+            uint16_t *index = *(uint16_t **)(c + 0xd8), *table = *(uint16_t **)(c + 0xc8);
+            for (uint16_t i = 0; i < count; ++i) {
+                uint32_t h = index[i] | (uint32_t)table[index[i] * 2 + 1] << 16;
+                if (DescField(c, h, 0x1e0) != g_weapon_actor[1] || DescField(c, h, 0x1f0) != NCA_SCRIPT) continue;
+                float most = GetScriptReal(c, h, HEAT_MAX);   // the gun's other script has none
+                if (most > 1.0f && most < 10000.0f) return GetScriptReal(c, h, HEAT_CURRENT) / most;
+            }
+        }
+    } EVR_EXCEPT (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return -1.0f;
+}
+
+// Every component event, before the game sends it on (gun_event.h).
+static void PowerBoost_GunEvent(uint64_t space, uint64_t event) {
+    uint64_t was[5];
+    memcpy(was, (const void *)event, sizeof(was));
+    evr_gun_event::Verdict v = evr_gun_event::Judge((void *)event, g_weapon_actor[0], g_weapon_actor[1]);
+    if (v == evr_gun_event::Verdict::NotOurs) return;
+    static volatile LONG told = 0;
+    if (InterlockedIncrement(&told) > 200) return;
+    Log("GUN %s: %s (weapon %016llx, heat %.2f; event: space %016llx, actor %016llx; gun: space %016llx, actor %016llx)",
+        was[0] == evr_gun_event::kVentPressed ? "vent" : "overheat", evr_gun_event::Name(v), (unsigned long long)g_local_weapon,
+        OwnGunHeat(space), (unsigned long long)was[1], (unsigned long long)was[2], (unsigned long long)g_weapon_actor[0],
+        (unsigned long long)g_weapon_actor[1]);
+}
+
 ECHOCOMBAT_EXPORT NvrPluginInfo NvrPluginGetInfo(void) {
     return EchoCombatPluginInfo("power_boost", "EchoCombat: OVERCHARGE (links, damage reduction, cheat death, damage bonus)");
 }
@@ -2428,3 +2467,4 @@ BOOL APIENTRY DllMain(HMODULE self, DWORD reason, LPVOID) {
 // combat/links.h
 void EvrCombat_PowerBoostMedigunRemote(uint32_t id) { PowerBoost_MedigunRemote(id); }
 uint64_t EvrCombat_PowerBoostLocalWeapon() { return PowerBoost_LocalWeapon(); }
+void EvrCombat_PowerBoostGunEvent(uint64_t space, uint64_t event) { PowerBoost_GunEvent(space, event); }

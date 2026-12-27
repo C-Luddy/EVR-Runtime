@@ -16,6 +16,7 @@
 #include "menu/invite.h"
 #include "menu/invite_texts.h"
 #include "menu/match_type.h"
+#include "menu/multiplayer.h"
 #include "menu/regions.h"
 
 #include <windows.h>
@@ -60,8 +61,6 @@ std::atomic<int> g_repostFrames{0};  // frames left to write the code again (the
 void ShowCode();
 
 constexpr std::uint64_t kGameVA = 0x1420A0478;  // CR15Game*
-constexpr std::uint64_t kBeginLobbyVA = 0x1400FDDD0;
-constexpr std::uint8_t kBeginLobbyPrologue[] = {0x48, 0x83, 0xEC, 0x78, 0x33, 0xC0, 0xC7, 0x44};
 constexpr std::size_t kRouteFlags = 0x8520, kRouteWord = 0x8528, kOtherLobby = 0x8530, kStagedLobby = 0x8540,
                       kStagedTeam = 0x8560;
 
@@ -127,10 +126,8 @@ void JoinNow(const std::string& matchId) {
     return;
   }
   auto** slot = static_cast<std::uint8_t**>(evr::ResolveVA(kGameVA));
-  void* begin = evr::ResolveVA(kBeginLobbyVA);
-  if (slot == nullptr || begin == nullptr || !evr::IsReadable(slot, 8) ||
-      !evr::IsReadable(begin, sizeof(kBeginLobbyPrologue)) ||
-      std::memcmp(begin, kBeginLobbyPrologue, sizeof(kBeginLobbyPrologue)) != 0) {
+  void* begin = evr::ResolveVA(evr_multiplayer::kBeginVA);
+  if (slot == nullptr || !evr::IsReadable(slot, 8) || !evr_multiplayer::IsBegin(begin, evr_multiplayer::Hooked())) {
     evr::Log(evr::LogLevel::Warning, "[EVR.INVITE] join not started: game build differs");
     return;
   }
@@ -170,7 +167,7 @@ void CheckStage() {
     return;
   }
   evr::Log(evr::LogLevel::Warning, "[EVR.INVITE] the staged lobby is still there after PLAY: beginning directly");
-  reinterpret_cast<void (*)(void*)>(evr::ResolveVA(kBeginLobbyVA))(game);
+  reinterpret_cast<void (*)(void*)>(evr::ResolveVA(evr_multiplayer::kBeginVA))(game);
 }
 
 void Frame() {

@@ -30,6 +30,9 @@ namespace evr::quest::cdn {
 /// In Settings::unwanted and SetWanted, beside the content ids: the Combat section of the lobby ("Remove Lobby Combat" in the
 /// game's menu). Without it all of EchoCombat works, the lobby's terminals included; only the section is not there.
 inline constexpr const char* kCombatLobby = "combat.lobby";
+/// The same for "Disable CDN Maps": every content pack but EchoCombat's is a map (the Christmas lobby). They stay on disk.
+inline constexpr const char* kCdnMaps = "cdn.maps";
+inline bool IsMap(const std::string& content) { return !content.empty() && content != "combat"; }
 
 /// How much of a content pack is in use. Only EchoCombat's is ever less than kAll.
 enum class Part {
@@ -45,13 +48,16 @@ struct Settings {
     std::string dir;      // <EVR folder>/cdn
     std::string privateDir;  // <data>/cdn: the lock
     bool on = true;
-    std::set<std::string> unwanted;  // content ids that are off (config.json): never in use, scripts included; and kCombatLobby
+    std::set<std::string> unwanted;  // content ids that are off (config.json): never in use, scripts included; kCombatLobby, kCdnMaps
     std::string channel;  // "cdn_channel"; empty: ask `loaderChannel`
     std::string manifest, url;
     std::string backup;   // the same files on another server, for when `url` does not answer; empty: none
     std::uint64_t bytesPerSecond = 6ull << 20;  // a download must not starve the match being played
     std::uint64_t spare = 512ull << 20;         // disk space left alone
     std::function<std::string()> loaderChannel;  // "stable" or "beta"; "" while not known
+    /// Told the names of all the CDN's maps once the manifest is read. True: they are to be in use from the next start on, whatever
+    /// `unwanted` says (a new map turns "Disable CDN Maps" off).
+    std::function<bool(const std::vector<std::string>&)> mapsListed;
     // Tests only: free bytes for the folder, and the waits.
     std::function<bool(std::uint64_t*)> freeBytes;
     unsigned retryMs = 60 * 1000, channelWaitMs = 3 * 60 * 1000;

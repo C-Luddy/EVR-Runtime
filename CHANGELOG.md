@@ -3,6 +3,19 @@
 Every release of EVR-Runtime, newest first. "Beta" is the DevTest channel, "stable" is Main. The current stable release is
 1.0.1: everything above it is new for stable players.
 
+## 1.0.7 beta (2026-12-27)
+
+**Settings**
+- New: "Disable CDN Maps", Off or On. On, seasonal maps such as the Christmas lobby are not used and the normal lobby loads.
+  Echo Combat, posters and cosmetics stay. When a new map is released it goes back to Off, and players who do not want that
+  map turn it on again. PC: the page EVR-Runtime, works from the next lobby on. Quest: the page EVR-Runtime 2/2, needs a
+  restart.
+- Quest: "Remove Combat Particle Effects" is now "Combat Particles", On or Off. What a player picked before stays.
+
+**Fixes**
+- PC: JOIN on a private match invite works again; since 0.11.5 a click on it did nothing.
+- PULSAR: the gun vents again when its button is pressed (PC and Quest). Not yet tested on a headset.
+
 ## 1.0.6 beta (2026-12-26)
 
 **Party (PC and Quest)**

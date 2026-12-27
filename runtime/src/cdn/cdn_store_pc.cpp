@@ -29,7 +29,9 @@
 #include "cdn/cdn_room.h"
 #include "cdn/zip_read.h"
 #include "evr/core.h"
+#include "evr/symbol.h"
 #include "login/login.h"
+#include "menu/settings_page.h"
 
 namespace evr_cdn {
 namespace {
@@ -227,6 +229,7 @@ bool Own() {
 }
 
 std::vector<std::string> g_packDirs;
+std::set<std::uint64_t> g_mapLevels;  // the levels our maps replace
 
 // ---- progress (cdn_progress.h): what the lobby terminals show ----
 
@@ -331,10 +334,13 @@ void InstallMap(State* s, const std::string& path, const std::string& sha) {
   Log(LogLevel::Info, "[EVR.CDN] map %s installed from %s", name.c_str(), path.c_str());
 }
 
+/// "xmas.kfclvl" of "pc/dev/xmas.kfclvl".
+std::string BelowChannel(const std::string& path) { return path.substr(path.find('/', path.find('/') + 1) + 1); }
+
 void PutInUse(State* s) {
   const State before = *s;
   for (const auto& [path, sha] : s->wanted)
-    if (KindOf(path.substr(path.find('/', path.find('/') + 1) + 1)) == FileKind::Map) InstallMap(s, path, sha);
+    if (KindOf(BelowChannel(path)) == FileKind::Map) InstallMap(s, path, sha);
   for (auto it = s->maps.begin(); it != s->maps.end();) {
     const std::string to = MapPath(it->first), there = Stamp(to);
     const auto want = s->wanted.find(it->second.path);
@@ -681,6 +687,12 @@ int Work(const Settings& settings, bool server) {
     Log(LogLevel::Info, "[EVR.CDN] %s lists no files: the %zu here stay", folder.c_str(), s.wanted.size());
     return 0;
   }
+  if (!server) {  // "Disable CDN Maps"
+    std::vector<std::string> maps;
+    for (const WantedFile& w : files)
+      if (w.kind == FileKind::Map) maps.push_back(BelowChannel(w.path));
+    evr_settings_page::MapsListed(maps);
+  }
   s.wanted.clear();
   for (const WantedFile& w : files) s.wanted[w.path] = w.sha256;
   Forget(&s.memory, s.wanted);
@@ -768,6 +780,7 @@ void Prepare() {
   if (!settings.on) return;
   State s = LoadState();
   if (Own()) PutInUse(&s);
+  for (const auto& [name, map] : s.maps) g_mapLevels.insert(evr::Symbol64(name));
   for (const auto& [path, sha] : s.packs)
     if (IsDir(PackPath(sha))) {
       g_packDirs.push_back(PackPath(sha));
@@ -818,6 +831,8 @@ void PrepareServer() {
 }
 
 const std::vector<std::string>& PackDirs() { return g_packDirs; }
+
+bool IsCdnMap(std::uint64_t level) { return g_mapLevels.count(level) != 0; }
 
 Progress CurrentProgress() {
   std::lock_guard<std::mutex> lock(g_progressMutex);

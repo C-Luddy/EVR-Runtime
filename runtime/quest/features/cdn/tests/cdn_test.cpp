@@ -496,6 +496,44 @@ void RemoveLobbyCombat() {
     EXPECT(Count(ServerLog("good"), "GET quest/dev/content-combat.zip") == gets);
 }
 
+/// "Disable CDN Maps" in the game's menu: every content pack but EchoCombat's goes out of use, on disk they stay.
+void DisableMaps() {
+    Settings s = Headset("nomaps", "good");
+    std::vector<std::string> told;
+    bool back = false;
+    s.mapsListed = [&](const std::vector<std::string>& names) { return told = names, back; };
+    StartOf(s);
+    Work(s, 1);
+    EXPECT((told == std::vector<std::string>{"content-other.zip", "content-xmas.zip"}));  // no Combat, posters or cosmetics
+    EXPECT(BeginStart(s) && StartOf(s).size() == 5);
+    const auto maps = [&](const std::vector<Pack>& packs) {
+        int n = 0;
+        for (const Pack& p : packs) n += IsMap(p.content);
+        return n;
+    };
+    const std::string combat = LoadState(s.dir).wanted.at("quest/dev/content-combat.zip");
+    const auto onlyCombat = [&] {
+        const State st = LoadState(s.dir);
+        return st.inUse.size() == 1 && st.inUse[0].sha256 == combat && st.inUse[0].part == Part::kAll;
+    };
+    SetWanted(kCdnMaps, false);
+    StartIsGood(s);  // UseContent does these two
+    EXPECT(onlyCombat());
+    s.unwanted.insert(kCdnMaps);  // the next start
+    std::vector<Pack> packs = StartOf(s);
+    EXPECT(packs.size() == 3 && maps(packs) == 0 && onlyCombat());
+    Work(s, 1);
+    EXPECT(onlyCombat() && IsDir(s.dir + "/packs/" + LoadState(s.dir).wanted.at("quest/dev/content-xmas.zip")));
+    const int gets = Count(ServerLog("good"), "GET quest/dev/content-xmas.zip");
+    back = true;  // a new map: in this same run the list for the next start has them all again
+    Work(s, 1);
+    EXPECT(LoadState(s.dir).inUse.size() == 3);
+    packs = StartOf(s);
+    EXPECT(maps(packs) == 0);  // this run keeps what it began with
+    s.unwanted.clear();
+    EXPECT(maps(StartOf(s)) == 2 && Count(ServerLog("good"), "GET quest/dev/content-xmas.zip") == gets);
+}
+
 /// A switch file of EchoCombat's, set without writing it.
 void EmptySwitch() {
     ResetRedirectForTests();
@@ -511,7 +549,7 @@ void EmptySwitch() {
     ResetRedirectForTests();
 }
 
-/// "Remove Combat Particle Effects": the library finds none of these, wherever they come from.
+/// "Combat Particles" Off: the library finds none of these, wherever they come from.
 void HiddenEffects() {
     ResetRedirectForTests();
     const std::string dir = g_dir + "/media/files/afk", own = dir + "/fxvfx.on";
@@ -1030,6 +1068,7 @@ int main(int argc, char** argv) {
     Starts();
     RemoveCombat();
     RemoveLobbyCombat();
+    DisableMaps();
     EmptySwitch();
     HiddenEffects();
     SpeedSwitches();

@@ -24,6 +24,7 @@
 #include "features/earlyquit/earlyquit_quest.h"
 #include "features/arena/arena_quest.h"
 #include "features/effects/effects_quest.h"
+#include "features/gunvent/gunvent_quest.h"
 #include "features/foveation/foveation_quest.h"
 #include "features/friends/friends.h"
 #include "features/friends/panel_quest.h"
@@ -243,14 +244,14 @@ Ret EventCommon(int id, EVR_ARGS) {
     if (id == kSendComponentEvent && evp && !evr::quest::cdn::AllowEvent(a0, evp)) return Ret{0, 0};  // terminal presses
     const evr::quest::actors::EventScope scope;  // sends inside this one (Orig) are the same event
     if (evp) {
-        // A listener may turn the event into another one's: its symbol (word 0), its actor (word 2)
+        // A listener may turn the event into another one's: its symbol (word 0), its actor (words 1 and 2)
         // and its component (word 3).
         const auto* e = reinterpret_cast<const uint64_t*>(evp);
-        const uint64_t symbol = e[0], actor = e[2], component = e[3];
+        const uint64_t symbol = e[0], space = e[1], actor = e[2], component = e[3];
         if (!scope.Dispatch(a0, evp)) return Ret{0, 0};
         // Not writable: never the stock action.
-        if (evp != a1 && !(WriteEventWord(a1, symbol, e[0]) && WriteEventWord(a1 + 0x10, actor, e[2]) &&
-                           WriteEventWord(a1 + 0x18, component, e[3])))
+        if (evp != a1 && !(WriteEventWord(a1, symbol, e[0]) && WriteEventWord(a1 + 0x08, space, e[1]) &&
+                           WriteEventWord(a1 + 0x10, actor, e[2]) && WriteEventWord(a1 + 0x18, component, e[3])))
             return Ret{0, 0};
     }
     timed.Stop();
@@ -616,6 +617,7 @@ void SetUp(const std::string& root) {
     evr::quest::foveation::Install(h);                // Echo's own, in Echo Arena; before VR starts
     evr::quest::quit::Install(h, m.bias, root);       // the menu's QUIT closes the game
     evr::quest::effects::Install(h, m.bias, root);    // no particle effect plays on at 0,0,0 without its actor
+    evr::quest::gunvent::Install(h, m.bias);          // the player's gun hears its own vent
     evr::quest::profiler::SetViewSource(&evr::quest::fullview::View);
     evr::quest::profiler::SetPoolSource(&evr::quest::gameheap::Free);
     evr::quest::profiler::Install(h, m.bias, root);   // evr-on-profiler

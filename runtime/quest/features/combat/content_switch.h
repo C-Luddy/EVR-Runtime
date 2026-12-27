@@ -39,4 +39,9 @@ inline bool LobbyWanted(const std::string& root) {
     return !switches::Decide(root, "settingspage").stageB || SettingOn(evr::ReadFile(root + "/" + settings::kFile), "combat");
 }
 
+/// Whether the player wants the CDN's maps ("Disable CDN Maps" on that page, second part).
+inline bool MapsWanted(const std::string& root) {
+    return !switches::Decide(root, "settingspage").stageB || SettingOn(evr::ReadFile(root + "/" + settings::kFile), "cdn_maps");
+}
+
 }  // namespace evr::quest::combat

@@ -37,9 +37,11 @@
 #include "menu/config_switch.h"
 #include "menu/queue.h"
 #include "menu/multiplayer.h"
+#include "menu/settings_page.h"
 #include "evr/crashlog.h"
 #include "evr/seh.h"
 #include "combat/combat.h"
+#include "combat/links.h"
 #include "party/party.h"
 #include "updates/updates.h"
 
@@ -89,6 +91,14 @@ int LogEventsSetting() {
 bool CombatSetting() {
   try {
     return ReadConfig().value("combat", true);
+  } catch (const nlohmann::json::exception&) {
+    return true;
+  }
+}
+
+bool CdnSetting() {
+  try {
+    return ReadConfig().value("cdn", true);
   } catch (const nlohmann::json::exception&) {
     return true;
   }
@@ -199,7 +209,7 @@ extern "C" __declspec(dllexport) int EvrRuntimeStart(const char* version) {
   }
   // Its maps must be there when the map loader looks: what the last run downloaded; a server downloads now.
   if (server) evr_cdn::PrepareServer();
-  else evr_cdn::Prepare();
+  else evr_settings_page::Prepare(), evr_cdn::Prepare();
   if (MapsSetting()) evr_maps::Start(server);
   else evr::Log(evr::LogLevel::Info, "[EVR.MAPS] off (config.json \"maps\": false)");
   // EchoCombat, on clients and servers alike (a combat server runs its scripts): its content before the game reads
@@ -234,12 +244,18 @@ extern "C" __declspec(dllexport) int EvrRuntimeStart(const char* version) {
   evr_sign_in::Install(TestLoginFailureSetting());  // the last of the menu edits: it uses a card the friends panel hides
   evr::LogDistinctEvents(logEvents);
   evr::ProbeUiText(logEvents > 0 ? 3000 : 0);
+  if (combat)
+    evr::GateComponentEvents([](std::uint64_t space, std::uint64_t event) {
+      EvrCombat_PowerBoostGunEvent(space, event);
+      return true;
+    });
   evr::InstallEventHook();
   evr::InstallActorHooks(logEvents);
   evr_effects::Install();  // no particle effect plays on at 0,0,0 without its actor
   evr_invite::Install(logEvents > 0);
   evr_regions::Install();  // SERVER REGION shows Atlas's live regions
   evr_config_switch::Install();  // CHANGE LOBBY becomes CHANGE CONFIG
+  evr_settings_page::Install(MapsSetting() && CdnSetting());  // the page EVR-Runtime: Disable CDN Maps
   // No provider redirect (pnsovr -> pnsdemo): OVR stays active and the real pnsovr provider loads and inits normally.
   // We redirect pnsovr's LibOVRPlatform imports to our stand-in so the delisted app still gets entitlement and a
   // logged-in user, and its sign-in succeeds (login/ovr_platform.h). With "ovr_diag": true, the observe-only RadPlugin

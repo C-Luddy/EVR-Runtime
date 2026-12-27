@@ -29,6 +29,7 @@ std::atomic<bool> g_on{false};
 std::atomic<unsigned> g_frames{0};
 std::atomic<bool> g_snowOnly{false};
 Settings g_settings;  // set by Start, before g_on
+bool (*g_mapsListed)(const std::vector<std::string>&) = nullptr;
 
 constexpr unsigned kGoodAfterFrames = 600;  // about 8 s of the game's loop: the menu's level has loaded
 
@@ -98,6 +99,8 @@ void Start(const std::string& root) {
     if (!combat::Wanted(root, "combat")) g_settings.unwanted.insert("combat");
     if (!combat::LobbyWanted(root)) g_settings.unwanted.insert(kCombatLobby);
     if (!combat::Wanted(root, "maps")) g_settings.unwanted.insert(kChristmasId);
+    if (!combat::MapsWanted(root)) g_settings.unwanted.insert(kCdnMaps);
+    if (g_mapsListed != nullptr) g_settings.mapsListed = g_mapsListed;
     if (!switches::Decide(root, "cdn").stageB || !g_settings.on) {
         if (Unlist(g_settings)) Log(LogLevel::Info, "[EVR.CDN] off: the loader stops using the packs from the next start");
         Log(LogLevel::Info, "[EVR.CDN] off (%s)", g_settings.on ? "evr-off-cdn or evr-look-cdn" : "config.json \"cdn\": false");
@@ -108,6 +111,8 @@ void Start(const std::string& root) {
     std::thread([root] { Prepare(root); }).detach();
     HookRuntimeOpens();
 }
+
+void WhenMapsAreListed(bool (*listener)(const std::vector<std::string>&)) { g_mapsListed = listener; }
 
 void HookVrapi() {
     if (g_on.load()) HookRuntimeOpens();

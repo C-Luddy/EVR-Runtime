@@ -35,6 +35,7 @@ std::map<std::string, void*> g_slots, g_stock;
 std::map<std::string, bool> g_content;
 std::string g_empty, g_root;
 bool g_hidden = false;
+bool (*g_mapsListed)(const std::vector<std::string>&) = nullptr;
 std::vector<std::string> g_seen;
 std::uint64_t g_arenaSession = 0;
 }  // namespace
@@ -55,6 +56,7 @@ namespace quest::cdn {
 void UseContent(const char* id, bool use) { g_content[id] = use; }
 void ServeEmpty(const char* name) { g_empty = name; }
 void HideEffects() { g_hidden = true; }
+void WhenMapsAreListed(bool (*listener)(const std::vector<std::string>&)) { g_mapsListed = listener; }
 }  // namespace quest::cdn
 namespace quest::arena {
 bool WantsOpenXr() { return false; }
@@ -326,11 +328,14 @@ TEST(SettingsPage, AddsThePageToTheMenuOnly) {
     Start("", [] {
         Install();
         const Json with = Loaded(Menu());
-        ASSERT_EQ(with["pages"].size(), 4u);
-        EXPECT_EQ(with["pages"][3]["name"], "EVR-Runtime");
+        ASSERT_EQ(with["pages"].size(), 5u);
+        EXPECT_EQ(with["pages"][3]["name"], "EVR-Runtime 1/2");
+        EXPECT_EQ(with["pages"][4]["name"], "EVR-Runtime 2/2");
+        ASSERT_EQ(with["pages"][4]["rows"].size(), 1u);
+        EXPECT_EQ(with["pages"][4]["rows"][0]["name"], "Disable CDN Maps (Requires Restart)");
         EXPECT_EQ(with["pages"][3]["rows"].size(), 4u);  // no OpenXR here: no refresh rate
         EXPECT_EQ(Loaded(Json{{"pages", {{{"name", "SOCIAL"}}}}})["pages"].size(), 1u);
-        EXPECT_EQ(Loaded(with)["pages"].size(), 4u);
+        EXPECT_EQ(Loaded(with)["pages"].size(), 5u);
         EXPECT_EQ(*Override(), evr::settings::Size{});  // nothing picked: nothing changed
         EXPECT_EQ(g_empty, "");
     });
@@ -351,7 +356,8 @@ TEST(SettingsPage, PicksWorkAreSavedAndShownAgain) {
         EXPECT_EQ(g_content.at("combat.lobby"), false);
         Set("evr|removecombat", 0);
         EXPECT_EQ(g_content.at("combat.lobby"), true);
-        Set("evr|removeeffects", 1);
+        EXPECT_EQ(menu.Value("evr|combatparticles"), 1u);  // on until turned off
+        Set("evr|combatparticles", 0);
         EXPECT_TRUE(SavedHas("\"combat_effects\": false"));
         EXPECT_FALSE(g_hidden);  // from the next start
         Set("game|HUD", 0);  // the game's own settings are none of our business
@@ -365,6 +371,30 @@ TEST(SettingsPage, PicksWorkAreSavedAndShownAgain) {
         Slot("EmitOnUISettingsChanged", &Emit)(again.bytes, kHandle, ~0ull, ~0ull);
         EXPECT_EQ(again.Value("evr|hands"), 2u);
         EXPECT_TRUE(SavedHas("\"sides\""));
+    });
+}
+
+TEST(SettingsPage, DisableCdnMapsUntilThereIsANewOne) {
+    Start("", [] {
+        Install();
+        ASSERT_NE(g_mapsListed, nullptr);
+        EXPECT_FALSE(g_mapsListed({"content-xmas.zip"}));
+        EXPECT_TRUE(SavedHas("content-xmas.zip"));
+        Component menu(Loaded(Menu()));
+        g_component = &menu;
+        EXPECT_EQ(menu.Value("evr|disablemaps"), 0u);
+        Set("evr|disablemaps", 1);
+        EXPECT_TRUE(SavedHas("\"cdn_maps\": false"));
+        EXPECT_EQ(g_content.at("cdn.maps"), false);
+        EXPECT_EQ(g_content.count("combat.lobby"), 0u);  // Combat is another row
+        EXPECT_FALSE(g_mapsListed({"content-xmas.zip"}));
+        Slot("UpdateFromJson", &Update)(menu.bytes, kHandle, nullptr);
+        EXPECT_EQ(menu.Value("evr|disablemaps"), 1u);
+        EXPECT_TRUE(g_mapsListed({"content-xmas.zip", "content-easter.zip"}));
+        for (int i = 0; i < 200 && Saved().find("cdn_maps") != std::string::npos; ++i) usleep(5000);
+        EXPECT_EQ(Saved().find("cdn_maps"), std::string::npos);
+        Slot("UpdateFromJson", &Update)(menu.bytes, kHandle, nullptr);
+        EXPECT_EQ(menu.Value("evr|disablemaps"), 0u);
     });
 }
 
@@ -413,7 +443,7 @@ TEST(SettingsPage, EchoCombatsOwnResolutionStaysAndIsCalled) {
         settingspage::StartIsGood();
         Component menu(Loaded(Menu()));
         g_component = &menu;
-        ASSERT_EQ(menu.rows.back().size(), 4u);
+        ASSERT_EQ(menu.rows[menu.rows.size() - 2].size(), 4u);
         g_vrOn = 1;
         Frame();
         EXPECT_EQ(theirs, 1);

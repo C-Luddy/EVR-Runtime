@@ -123,7 +123,7 @@ target_sources(evr-runtime PRIVATE features/profiler/profiler_quest.cpp features
     features/sharpmenu/sharpmenu_quest.cpp features/nullbuffers/nullbuffers_quest.cpp
     features/gameheap/gameheap_quest.cpp
     features/fullview/fullview_quest.cpp features/drawset/drawset_quest.cpp features/vkheap/vkheap_quest.cpp features/settingspage/settingspage_quest.cpp
-    features/quit/quit_quest.cpp features/effects/effects_quest.cpp features/arena/arena_quest.cpp
+    features/quit/quit_quest.cpp features/effects/effects_quest.cpp features/gunvent/gunvent_quest.cpp features/arena/arena_quest.cpp
     features/foveation/foveation_quest.cpp
     features/permissions/permissions_quest.cpp)
 target_link_libraries(evr-runtime PRIVATE evr_quest_updates evr_quest_createjoin evr_quest_social evr_quest_party android)

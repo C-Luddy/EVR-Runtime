@@ -15,3 +15,4 @@ int EvrCombat_VeilNetMedigunAllowed();                  // may MEDIGUN work on t
 void EvrCombat_DroneFixKilled(uint32_t index);          // client: the server says this drone died
 void EvrCombat_PowerBoostMedigunRemote(uint32_t id);    // another player's MEDIGUN on / off
 uint64_t EvrCombat_PowerBoostLocalWeapon();             // this player's weapon slot
+void EvrCombat_PowerBoostGunEvent(uint64_t space, uint64_t event);  // every component event: this player's gun hears its own vent (gun_event.h)

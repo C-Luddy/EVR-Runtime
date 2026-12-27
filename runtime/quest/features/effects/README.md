@@ -13,7 +13,7 @@ In Echo Arena every particle effect goes, before it is seen. The Quest game's ow
 only EchoCombat's library makes and draws particles, so none there is the arena's own. Its other effects (models, trails) are no particles
 and stay. `features/arena` says when.
 
-The settings row "Remove Combat Particle Effects" is `cdn::HideEffects`: at its start EchoCombat's library finds none of the files that turn
+The settings row "Combat Particles", set to Off, is `cdn::HideEffects`: at its start EchoCombat's library finds none of the files that turn
 its effects on, so `CreateEffect` stays empty everywhere. That takes shots, explosions, abilities and the Christmas snow.
 
 The rule for lost actors is `runtime/src/effects/stray_effects.h`, shared with PC. The calls are taken in the game's import table. `evr-off-effects` turns it off.

@@ -139,7 +139,7 @@ std::vector<Listed> ListInUse(const Settings& s, const std::map<std::string, std
         std::string error;
         const std::string id = evr_cdn::ContentId(BelowChannel(path));
         const Part part = id != "combat" ? Part::kAll : Unwanted(s, id) ? Part::kEffects : Unwanted(s, kCombatLobby) ? Part::kNoLobby : Part::kAll;
-        if (id.empty() || (Unwanted(s, id) && part != Part::kEffects) || !evr_cdn::ParseContent(evr::ReadFile(index), &c, &error) ||
+        if (id.empty() || (Unwanted(s, id) && part != Part::kEffects) || (IsMap(id) && Unwanted(s, kCdnMaps)) || !evr_cdn::ParseContent(evr::ReadFile(index), &c, &error) ||
             !evr_cdn::InSeason(c.season, day.tm_mon + 1, day.tm_mday))
             continue;
         // The Christmas pack lies over every other one, as its data does (cdn_content_quest.cpp).
@@ -569,6 +569,7 @@ std::vector<Pack> Prepare(const Settings& s) {
         const auto line = std::find_if(listed.begin(), listed.end(), [&p](const Listed& l) { return l.sha256 == p.sha256; });
         if (line != listed.end()) p.part = line->part;
         if (s.unwanted.count(p.content) != 0 && p.part != Part::kEffects) continue;
+        if (IsMap(p.content) && s.unwanted.count(kCdnMaps) != 0) continue;
         const bool known = p.content.empty() || !IsDir(p.dir + "/lib") || line != listed.end();
         if (known) out.push_back(p);
         else Log(LogLevel::Info, "[EVR.CDN] %s has scripts the loader has not seen yet: in use from the next start", path.c_str());
@@ -614,6 +615,12 @@ void Work(const Settings& s, int passes) {
     if (files.empty()) {
         Log(LogLevel::Info, "[EVR.CDN] %s lists no files: the %zu packs here stay", folder.c_str(), st.wanted.size());
         return;
+    }
+    if (s.mapsListed) {
+        std::vector<std::string> maps;
+        for (const QuestFile& w : files)
+            if (IsMap(evr_cdn::ContentId(BelowChannel(w.path)))) maps.push_back(BelowChannel(w.path));
+        if (s.mapsListed(maps)) SetWanted(kCdnMaps, true);
     }
     st.wanted.clear();
     for (const QuestFile& w : files) st.wanted[w.path] = w.sha256;

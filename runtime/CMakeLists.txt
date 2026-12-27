@@ -137,7 +137,7 @@ add_library(evr_runtime SHARED src/runtime_main.cpp src/menu/create_join_pc.cpp 
   src/social/social_pc.cpp src/login/login_pc.cpp src/login/sign_in_pc.cpp src/login/sign_in_card.cpp src/login/ovr_platform_pc.cpp src/login/ovr_diag_pc.cpp
   src/login/unlocks_probe_pc.cpp src/cdn/cdn_pc.cpp src/cdn/cdn_store_pc.cpp src/cdn/cdn_terminal_pc.cpp
   src/updates/news_texture_pc.cpp src/updates/updates_pc.cpp
-  src/earlyquit/lockout_pc.cpp src/menu/multiplayer_pc.cpp src/menu/wording_pc.cpp src/menu/queue_pc.cpp
+  src/earlyquit/lockout_pc.cpp src/menu/multiplayer_pc.cpp src/menu/settings_page_pc.cpp src/menu/wording_pc.cpp src/menu/queue_pc.cpp
   src/content/content_pc.cpp src/cosmetics/cosmetics_pc.cpp)
 # Parties (src/party, tablet parties): built into every runtime DLL, stable and beta alike.
 target_sources(evr_runtime PRIVATE src/party/party_pc.cpp)
@@ -154,7 +154,7 @@ endforeach()
 target_sources(evr_runtime PRIVATE src/combat/detours_shim_pc.cpp src/combat/combat_pc.cpp)
 target_include_directories(evr_runtime PRIVATE src/combat/shim src/combat)
 target_link_libraries(evr_runtime PRIVATE ws2_32)
-target_sources(evr_tests PRIVATE tests/combat/test_detours_shim.cpp src/combat/detours_shim_pc.cpp)
+target_sources(evr_tests PRIVATE tests/combat/test_detours_shim.cpp tests/combat/test_gun_event.cpp src/combat/detours_shim_pc.cpp)
 target_include_directories(evr_tests PRIVATE src/combat)
 target_link_libraries(evr_tests PRIVATE evr_minhook)
 set_target_properties(evr_runtime PROPERTIES OUTPUT_NAME "evr-runtime" PREFIX "")

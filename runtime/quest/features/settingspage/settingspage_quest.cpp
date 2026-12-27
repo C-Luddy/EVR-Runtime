@@ -417,11 +417,12 @@ void AddPage(void* json) {
     Json ours;
     g_game.jsonNew(&ours);
     g_game.decode(&ours, text.c_str(), text.size());
-    if (g_game.count(&ours, "pages") == 1) g_game.append(json, &ours, "pages", "pages");
+    const u64 added = g_game.count(&ours, "pages");
+    if (added == 1 || added == 2) g_game.append(json, &ours, "pages", "pages");
     g_game.jsonEnd(&ours);
     std::string list;
     for (const S::Row& r : rows) list += std::string(list.empty() ? "" : ", ") + r.name + " = " + r.values[static_cast<std::size_t>(r.shown)];
-    log::Log("settingspage: page %s: %s", g_game.count(json, "pages") == n + 1 ? "added" : "NOT added", list.c_str());
+    log::Log("settingspage: page %s: %s", added > 0 && g_game.count(json, "pages") == n + added ? "added" : "NOT added", list.c_str());
 }
 
 /// Puts what is picked into our rows of one settings component. The game keeps the parsed page and gives every menu a copy of it,
@@ -459,6 +460,7 @@ void Apply(S::Option option, const S::Picks& p) {
         case S::Option::kHands: g_hands.store(p.hands); break;
         case S::Option::kRemoveCombat: cdn::UseContent(cdn::kCombatLobby, !p.removeCombat); break;
         case S::Option::kRemoveEffects: break;  // read at the next start, by Prepare
+        case S::Option::kDisableMaps: cdn::UseContent(cdn::kCdnMaps, !p.disableMaps); break;
     }
 }
 
@@ -514,6 +516,20 @@ bool InstallPage(FindFn find) {
            Swap(kLoadPin, reinterpret_cast<void*>(&DLoad), reinterpret_cast<void*>(g_game.load));  // last: no page without the other two
 }
 
+/// The CDN was read (its worker's thread). True: a map is new, so the maps are back from the next start on.
+bool MapsListed(const std::vector<std::string>& names) {
+    std::string fresh;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        const S::Picks before = g_picks;
+        fresh = S::MapsListed(names, &g_picks);
+        if (g_picks == before) return false;
+    }
+    if (!fresh.empty()) log::Log("settingspage: Disable CDN Maps is off again from the next start: %s is new", fresh.c_str());
+    Save();
+    return !fresh.empty();
+}
+
 void* g_libr15 = nullptr;
 void* InLibr15(const Pin& pin) {
     void* p = dlsym(g_libr15, pin.symbol);
@@ -537,13 +553,16 @@ void Prepare(const std::string& root) {
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         g_picks = S::ParsePicks(evr::ReadFile(g_file));
-        g_can.combat = switches::Decide(root, "cdn").stageB && combat::Wanted(root, "combat");
+        const bool cdn = switches::Decide(root, "cdn").stageB;
+        g_can.combat = cdn && combat::Wanted(root, "combat");
+        g_can.maps = cdn && combat::Wanted(root, "maps");
     }
     const S::Picks p = Picked();
     if (p.resolution >= 0) cdn::ServeEmpty("eyecap.off");  // EchoCombat would draw smaller again what is larger than stock
     if (p.removeEffects) cdn::HideEffects();
-    log::Log("settingspage: on; %s, resolution %s, refresh rate %s, lobby combat %s, combat's particle effects %s", g_device.c_str(), p.resolution < 0 ? "not picked" : S::kLevels[static_cast<std::size_t>(p.resolution)],
-             p.refreshRate == 0 ? "automatic" : std::to_string(p.refreshRate).c_str(), p.removeCombat ? "removed" : "kept", p.removeEffects ? "removed" : "kept");
+    cdn::WhenMapsAreListed(&MapsListed);
+    log::Log("settingspage: on; %s, resolution %s, refresh rate %s, lobby combat %s, combat's particle effects %s, CDN maps %s", g_device.c_str(), p.resolution < 0 ? "not picked" : S::kLevels[static_cast<std::size_t>(p.resolution)],
+             p.refreshRate == 0 ? "automatic" : std::to_string(p.refreshRate).c_str(), p.removeCombat ? "removed" : "kept", p.removeEffects ? "removed" : "kept", p.disableMaps ? "disabled" : "kept");
     g_on.store(true);
 }
 
