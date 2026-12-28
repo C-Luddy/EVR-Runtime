@@ -204,7 +204,7 @@ What changed:
   `/data/data/com.readyatdawn.afk/files/evr/data` (found with `dladdr`, no package name compiled in), writes and reads
   back `write-test` there and logs `[EVR] platform ok data=<dir> write-test ok`.
 - ONE log function: `evr::Log` (core.h's PC interface, implemented in `platform/files_quest.cpp`: Android log tag
-  `EVR` + `<data>/evr-runtime.log`). `log::Log` (B2's) is now only a printf formatter that passes `"[EVR] <line>"` to
+  `EVR` + `evr-runtime.log` in the EVR folder, beside `evr-loader.log`, private values hidden). `log::Log` (B2's) is now only a printf formatter that passes `"[EVR] <line>"` to
   it. Kept `evr::Log` because the PC code still to be ported calls it and it writes the PC's log file. The engine's
   test programs link without the platform layer, so `log.cpp` references `evr::Log` weakly and prints itself when
   it is absent.
@@ -379,7 +379,7 @@ nothing is installed, every guarded read is the plain read it was before, and th
 means nothing loads (it is checked first).
 
 **The crash line.** A fatal SIGSEGV, SIGBUS, SIGILL, SIGFPE or SIGABRT writes one line, once per process, to
-`<data>/evr-runtime.log` and to the Android log (tag `EVR`, priority E), then the handler that was there before ours
+`evr-runtime.log` in the EVR folder and to the Android log (tag `EVR`, priority E), then the handler that was there before ours
 runs exactly as if we were not there (debuggerd's tombstone is still written):
 
     00:12:19.828 E [EVR] [EVR.CRASH] SIGSEGV (11) code 1 addr 0x0000000000000010 pc libr15+0x1a2b4c lr libr15+0x1a2a10 tid 4321

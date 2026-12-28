@@ -73,6 +73,30 @@ TEST(LogFile, AnExitKeepsTheLastLines) {
     EXPECT_EQ(Count(evr::ReadFile(dir + "/evr-runtime.log"), "line "), 500u);
 }
 
+TEST(LogFile, InTheEvrFolderPrivateValuesAreHidden) {
+    const std::string data = NewDir("data"), root = NewDir("root");
+    const pid_t pid = fork();
+    if (pid == 0) {
+        evr::SetDataDir(data);
+        if (evr::SetLogDir(root + "/missing") || evr::LogPath() != data + "/evr-runtime.log") _exit(97);
+        if (!evr::SetLogDir(root) || evr::LogPath() != root + "/evr-runtime.log") _exit(98);
+        // More than the writer's 1 MB ring: some line comes in two pieces.
+        for (int i = 0; i < 30000; ++i) {
+            evr::Log(evr::LogLevel::Info, "line %d. token=abcSECRETdef at https://example.com/SECRET", i);
+            if (i % 1000 == 0) evr::FlushLog(5000);
+        }
+        std::exit(0);
+    }
+    int status = 0;
+    waitpid(pid, &status, 0);
+    EXPECT_EQ(status, 0);
+    const std::string log = evr::ReadFile(root + "/evr-runtime.log");
+    EXPECT_EQ(Count(log, "line "), 30000u);
+    EXPECT_EQ(Count(log, "\n"), 30000u);
+    EXPECT_EQ(Count(log, "SECRET"), 0u);
+    EXPECT_TRUE(evr::ReadFile(data + "/evr-runtime.log").empty());
+}
+
 TEST(LogFile, ThreadsMayLogWhileTheProcessExits) {
     const std::string dir = NewDir("late");
     const pid_t pid = fork();
