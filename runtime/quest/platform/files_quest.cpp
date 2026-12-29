@@ -21,6 +21,7 @@
 #include "evr/log_writer.h"
 #include "log/redact.h"
 #include "log/tap.h"
+#include "../../src/logs/log_trim.h"
 #include "platform/platform.h"
 
 namespace evr {
@@ -53,29 +54,31 @@ bool WriteAll(int fd, const char* p, std::size_t n) {
 }
 
 // The open log file. It stays open (opening it for every line cost two file-system calls a line) and is
-// opened again when the folder changed or the file was deleted. Past kLogMax the old file moves to evr-runtime.1.log,
-// but only at the first line of a process: the crash handler keeps its own descriptor on the file afterwards.
-constexpr off_t kLogMax = 8 * 1024 * 1024;
-int g_logFd = -1;        // the log's own thread only, as are the next two
-bool g_logFull = false;
+// opened again when the folder changed or the file was deleted. It is cut in place (logs/log_trim.h), not replaced: the crash
+// handler keeps its own descriptor on the file.
+int g_logFd = -1;             // the log's own thread only, as is the next
+std::uint64_t g_logNext = 0;  // after a cut, not again at every line
+
+void TrimLog(const std::string& path, off_t size) {
+  std::string kept;
+  g_logNext = LogThread::NowMs() + 10000;
+  if (evr_logs::Trimmed(path, static_cast<std::uint64_t>(size), &kept) && ::ftruncate(g_logFd, 0) == 0) WriteAll(g_logFd, kept.data(), kept.size());
+}
 
 int LogFile(const std::string& path) {
   struct stat st {};
   if (g_logFd >= 0 && path == K().logPath && ::fstat(g_logFd, &st) == 0 && st.st_nlink > 0) {
-    if (st.st_size < 4 * kLogMax) return g_logFd;
-    if (!g_logFull) {
-      static const char kFull[] = "(this log is full: later lines go to the Android log only)\n";
-      WriteAll(g_logFd, kFull, sizeof(kFull) - 1);
-    }
-    g_logFull = true;
-    return -1;
+    if (static_cast<std::uint64_t>(st.st_size) > evr_logs::kLogMost && LogThread::NowMs() >= g_logNext) TrimLog(path, st.st_size);
+    return g_logFd;
   }
   if (g_logFd >= 0) ::close(g_logFd);
-  if (path != K().logPath && ::stat(path.c_str(), &st) == 0 && st.st_size > kLogMax)
-    ::rename(path.c_str(), (path.substr(0, path.size() - 4) + ".1.log").c_str());
+  const bool first = path != K().logPath;
   g_logFd = ::open(path.c_str(), O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0644);
   K().logPath = path;
-  g_logFull = false;
+  if (first && g_logFd >= 0) {
+    ::unlink((path.substr(0, path.size() - 4) + ".1.log").c_str());  // where versions before 1.0.8 moved a large log
+    if (::fstat(g_logFd, &st) == 0 && st.st_size > 0) TrimLog(path, st.st_size);
+  }
   return g_logFd;
 }
 

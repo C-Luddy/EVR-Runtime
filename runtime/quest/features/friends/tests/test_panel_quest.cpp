@@ -102,6 +102,8 @@ std::array<float, 2> Place(const char* item) { return g_places[evr::Symbol64(ite
 
 namespace evr {
 void OnComponentEvent(void (*)(std::uint64_t, std::uint64_t)) {}
+int ActorIndex(std::uint64_t, std::uint64_t) { return -1; }
+bool SendComponentEvent(std::uint64_t, const void*) { return false; }
 UiTextResult PostUiText(std::uint64_t, std::uint64_t item, const std::string& text) {
     ++g_posts;
     g_texts[item] = text;

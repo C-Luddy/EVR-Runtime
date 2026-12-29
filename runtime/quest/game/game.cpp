@@ -14,6 +14,9 @@
 #include <string>
 #include <thread>
 
+#include "evr/core.h"
+#include "logs/logs.h"
+#include "platform/platform.h"
 #include "features/actors/actors_quest.h"
 #include "features/cdn/cdn_net.h"
 #include "features/cdn/cdn_quest.h"
@@ -641,6 +644,17 @@ void SetUp(const std::string& root) {
     evr::quest::friends::SetBaseSource(&evr::quest::social::ServiceBase);
     evr::quest::invite::SetBaseSource(&evr::quest::social::ServiceBase);
     evr::quest::regions::SetBaseSource(&evr::quest::social::ServiceBase);
+    {  // SEND LOGS: before the friends panel, which has its button
+        evr_logs::Settings s;
+        const std::string line = evr::ReadFile(root + "/evr-logs-service"), test = evr::ReadFile(root + "/evr-logs-test");
+        s.address = line.substr(0, line.find_first_of(" \r\n"));
+        s.test = test.substr(0, test.find_first_of(" \r\n"));
+        s.runtimeLog = evr::LogPath();
+        s.loaderLog = root + "/evr-loader.log";
+        s.platform = "quest";
+        s.version = EVR_QUEST_VERSION;
+        evr_logs::Install(s);
+    }
     evr::quest::friends::InstallPanel(root, h, m.bias, &evr::quest::cdn::FriendsPicturesMounted);  // before both below
     evr::quest::friends::SetPosterSource(&evr::quest::cdn::HasLobbyPoster);
     evr::quest::friends::SetPictureSource(&evr::quest::updates::PictureFor);

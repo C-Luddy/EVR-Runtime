@@ -5,8 +5,8 @@ On by default. `evr-off-login`: nothing of this happens. `evr-look-login`: hooks
 1. A new install has no `config.json`: one is written with EchoVRCE's public addresses (`g.echovrce.com`, the same text as on PC) and no
    account. An existing one is never touched, also when it is empty, broken or an earlier version's default; the log says which.
 2. The game's login-failed page shows a code. The player enters it at echovrce.com/device. The server's own code (Discord `/link`) is
-   on the page too. A SIGN IN button under the text opens that page in the headset's browser, with the code under it; RETRY logs in
-   again. The button is only there for a failure that is about linking.
+   on the page too. A SIGN IN button under the text opens that page in the headset's browser with the code filled in
+   (`?code=`), so the player only presses Authorize Device there; the code stands under the button too. RETRY logs in again. The button is only there for a failure that is about linking.
 3. The session (a refresh token) is kept in the app's private folder. From then on the login connection carries it, and friends,
    parties, invites and regions use the same one.
 4. A config with a password signs in by itself, as on PC; then nothing here is used.

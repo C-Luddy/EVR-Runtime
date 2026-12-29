@@ -1,3 +1,4 @@
-1.0.7
-- Settings: turn off CDN maps
-- Fixed: JOIN button (PC), PULSAR vent
+1.0.8
+- SEND LOGS in the main menu
+- SIGN IN fills in your code
+- Smaller logs

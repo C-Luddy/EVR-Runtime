@@ -25,6 +25,7 @@
 #include "effects/effects.h"
 #include "menu/wording.h"
 #include "friends/friends_install.h"
+#include "logs/logs.h"
 #include "login/login.h"
 #include "maps/maps.h"
 #include "login/sign_in_pc.h"
@@ -234,6 +235,19 @@ extern "C" __declspec(dllexport) int EvrRuntimeStart(const char* version) {
   evr::InstallUiText();
   evr_party::Install();  // the Social object and party replies; registers a frame callback
   evr::InstallFrameHook();
+  {  // SEND LOGS: before the friends panel, which has its button
+    evr_logs::Settings s;
+    try {
+      const nlohmann::json c = ReadConfig();
+      s.address = c.value("log_upload", std::string());
+      s.test = c.value("log_upload_test", std::string());
+    } catch (const nlohmann::json::exception&) {
+    }
+    s.runtimeLog = evr::PluginsDir() + "\\evr-runtime.log";
+    s.loaderLog = evr::PluginsDir() + "\\evr-loader.log";
+    s.version = EVR_VERSION;
+    evr_logs::Install(s);
+  }
   evr_friends::Install();  // registers its frame and event callbacks
   evr_content::Install(ContentSettings());  // the package sets of the release and the CDN's packs (after friends: same AddPackage hook)
   evr_cosmetics::Install();  // Story rarity, booth source lines, release chassis (needs content; before the CDN)

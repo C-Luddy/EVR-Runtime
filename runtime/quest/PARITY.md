@@ -11,6 +11,7 @@ seen on a headset. The switches are empty files in the EVR folder (`README.md`).
 | Sign-in | with a code from the website, kept on the headset; or a password in `config.json` | on | real Atlas on the PC, emulator |
 | Playing without a Meta account | own platform library: id, name, microphone | on | tests |
 | Party | same, up to 10 | on, no switch | tests, emulator |
+| SEND LOGS | same | on, no switch | tests |
 | Friends list | names and online state | on | tests, stand-in |
 | - panel in the menu: pictures, profile page, remove friend, invite | same | on; `evr-off-friendspanel` | tests on the emulator |
 | Create game, join by code | same, code and expiry on the page; join through the menu's PLAY. No copy to a clipboard: nowhere to paste it in the headset | on; `evr-off-invite` | tests on the emulator, stand-in server |

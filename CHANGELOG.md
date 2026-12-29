@@ -3,6 +3,18 @@
 Every release of EVR-Runtime, newest first. "Beta" is the DevTest channel, "stable" is Main. The current stable release is
 1.0.1: everything above it is new for stable players.
 
+## 1.0.8 beta (2026-12-29)
+
+**Logs (PC and Quest)**
+- New: SEND LOGS in the main menu, between LEGAL and QUIT. Pick 1, 2 or 3 days and send; only evr-runtime.log and
+  evr-loader.log go, with your Discord name and ID, and private values such as tokens and addresses are taken out first.
+  Once every 10 minutes. Not yet tested on a headset.
+- evr-runtime.log keeps the last 3 days only, and never more than 10 MB.
+- Quest: evr-runtime.log is in the EVR folder, beside evr-loader.log.
+
+**Sign in (PC and Quest)**
+- SIGN IN opens the website with your code already filled in: press Authorize Device there, then RETRY.
+
 ## 1.0.7 beta (2026-12-27)
 
 **Settings**
