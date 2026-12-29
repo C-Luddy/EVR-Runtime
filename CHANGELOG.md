@@ -3,6 +3,19 @@
 Every release of EVR-Runtime, newest first. "Beta" is the DevTest channel, "stable" is Main. The current stable release is
 1.0.1: everything above it is new for stable players.
 
+## 1.0.10 beta (2026-12-29)
+
+**Fixes (Quest)**
+- "Logging in" no longer lasts for ever. A login that got lost is sent again by itself; if that does not help, the page
+  with RETRY comes after 90 seconds at most. Not yet tested on a headset.
+- The friends list was empty for players with about 30 or more friends, in the menu and on the tablet. Not yet tested on a
+  headset.
+- SEND LOGS: the buttons work again. They did nothing about a second after the page opened. Not yet tested on a headset.
+
+**Logs**
+- Quest: the log says what a login is still waiting for.
+- A click on UPLOAD that is not used says why.
+
 ## 1.0.9 beta (2026-12-29)
 
 **Fixes (PC and Quest)**

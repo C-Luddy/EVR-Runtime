@@ -24,6 +24,7 @@
 #include "log/log.h"
 #include "game/switches.h"
 #include "platform/platform.h"
+#include "social/login_key.h"
 #include "social/presence.h"
 #include "social/roster_cell.h"
 #include "social/social.h"
@@ -37,6 +38,8 @@ namespace P = evr::quest::friends::pins;
 
 constexpr const char* kAddressFile = "evr-friends-service";
 constexpr int kRosterEveryMs = 20000;  // social_pc.cpp kRosterEveryMs
+// Without a token yet (the login is still under way) the list is asked for sooner, as on PC: it stood empty for up to 20 s.
+constexpr int kRosterNoTokenMs = static_cast<int>(evr_social::login_key::kPendingRetryMs) + 500;
 
 // ---- safe reads of game memory (no fault on an unmapped address) ----
 
@@ -218,7 +221,7 @@ void Worker() {
         State& s = S();
         std::unique_lock<std::mutex> lock(s.mutex);
         if (r.status == FetchStatus::kOk) s.roster.Fetched(std::move(roster));
-        s.wake.wait_for(lock, std::chrono::milliseconds(kRosterEveryMs), [&] { return s.wakeSoon; });
+        s.wake.wait_for(lock, std::chrono::milliseconds(r.status == FetchStatus::kNoToken ? kRosterNoTokenMs : kRosterEveryMs), [&] { return s.wakeSoon; });
         s.wakeSoon = false;
     }
 }

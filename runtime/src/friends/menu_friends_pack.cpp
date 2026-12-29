@@ -275,7 +275,7 @@ void OnFrame() {
   if (!dirty && !changed && now - s.lastCheckMs < kCheckIntervalMs) return;
   s.lastCheckMs = now;
   // A new canvas (the menu after a match) has its own texts and places once more.
-  const std::uint64_t canvas = nevr_friends_platform::FindPicture(kPanelActor, evr::Symbol64("friend0_avatar")).generation;
+  const std::uint64_t canvas = nevr_friends_platform::FindPicture(kPanelActor, evr::Symbol64("friend0_avatar")).menu;
   if (canvas != 0 && canvas != s.canvas) {
     if (s.canvas != 0) ForgetShown();
     evr_logs::MenuShows();

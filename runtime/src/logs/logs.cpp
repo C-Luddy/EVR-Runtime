@@ -152,7 +152,11 @@ void Send() {
   int days = 1;
   {
     std::lock_guard<std::mutex> lock(s.mutex);
-    if (!s.open || s.busy || s.step == Step::kSent || Now() < s.mayAt) return;
+    if (!s.open || s.busy || s.step == Step::kSent || Now() < s.mayAt) {
+      evr::Log(evr::LogLevel::Info, "[EVR.LOGS] upload click not used: %s",
+               !s.open ? "our page is not open" : s.busy ? "already sending" : s.step == Step::kSent ? "sent" : "too soon");
+      return;
+    }
     s.busy = true;
     s.step = Step::kReading;
     days = s.days;
