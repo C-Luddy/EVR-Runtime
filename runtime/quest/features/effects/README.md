@@ -9,6 +9,10 @@ Here such an effect is not updated without its actor. It gets the game's own "ta
 once when no script holds it, else after a quarter of a second without its actor. An effect whose actor was not found when it was made is
 marked the same way (`ResolveAttachment` of the two script nodes). Effects that follow nothing are not touched.
 
+When the game frees an effect it walks the handles that scripts hold on it, which lie in the scripts' own memory. A level that unloads can
+have freed that memory: the game then followed whatever stood there and crashed on leaving a lobby (libr15 0x194fa00, 2026-12-29). So the
+list is looked through first (`CParticleEffectNode3D::UnloadAndShutdown`) and ends at the first handle that is not this effect's.
+
 In Echo Arena every particle effect goes, before it is seen. The Quest game's own `CParticleEffectManager::CreateEffect` (0x25eff04) is empty:
 only EchoCombat's library makes and draws particles, so none there is the arena's own. Its other effects (models, trails) are no particles
 and stay. `features/arena` says when.

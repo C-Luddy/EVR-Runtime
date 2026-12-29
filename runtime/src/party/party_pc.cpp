@@ -40,6 +40,8 @@
 #include "evr/core.h"
 #include "evr/frame.h"
 #include "evr/ui_text.h"
+#include "login/held_loss.h"
+#include "party/login_line.h"
 #include "party/party_download.h"
 #include "party/party_invite.h"
 #include "party/party_members.h"
@@ -151,7 +153,8 @@ void* MemberJson(std::size_t i) { return g_memberJson + 16 * i; }
 std::mutex g_mutex;
 Party g_party;
 void* g_broadcaster = nullptr;
-std::uint64_t g_loginPeer = 0;
+LoginLine g_line;
+int g_otherPeerLogs = 5;
 bool g_haveLogin = false;
 std::vector<Message> g_outbox;
 std::map<std::uint64_t, std::string> g_names;  // account id -> name
@@ -969,6 +972,7 @@ void S_Update(void* self, const void*) {
     std::lock_guard<std::mutex> lock(g_mutex);
     EnsureSelf();
     Queue(g_party.Tick(GetTickCount64()), "accept invite (it waited)");
+    if (g_party.TakeUnanswered()) Log(LogLevel::Warning, "[EVR.PARTY] a request got no answer; %s", g_line.About(GetTickCount64()).c_str());
     const std::vector<Member> members = g_party.Members();
     SyncObject(self, members);
     LoadReceived(self, members);
@@ -1202,21 +1206,58 @@ void* AccessorHook(void* module) {
   return g_object;
 }
 
+// Short drops of the login and matchmaker connection (login/held_loss.h). ServiceConnectionLostCB, 0x1401AC9D0, compares the
+// message with these two names.
+constexpr std::uint64_t kServiceLostVA = 0x1401AC9D0, kLoginServiceVA = 0x1420A0CF8, kMatchServiceVA = 0x1420A0AD8;
+constexpr std::uint8_t kServiceLostBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x42, 0x08, 0x48, 0x8B,
+                                              0xD9, 0x48, 0x8B, 0x08, 0x48, 0x3B, 0x0D, 0x11, 0x43, 0xEF, 0x01};
+evr_login::HeldLosses g_losses;  // under g_mutex
+
+bool HoldsLoss(void* self, std::uint64_t symbol, std::uint64_t peer, const void* data, std::uint64_t size) {
+  using namespace evr_login;
+  if ((symbol != tcp_event::kLost && symbol != tcp_event::kFailed && symbol != tcp_event::kRestored) || data == nullptr || size < 8)
+    return false;
+  static const bool known = [] {
+    const void* at = evr::ResolveVA(kServiceLostVA);
+    return at != nullptr && evr::CheckBytes(at, kServiceLostBytes, sizeof kServiceLostBytes);
+  }();
+  if (!known) return false;
+  std::uint64_t name = 0;
+  std::memcpy(&name, data, 8);
+  const auto is = [name](std::uint64_t va) { return *static_cast<const std::uint64_t*>(evr::ResolveVA(va)) == name; };
+  const HeldLosses::Which which = is(kLoginServiceVA) ? HeldLosses::kLogin : is(kMatchServiceVA) ? HeldLosses::kMatchmaker : HeldLosses::kNeither;
+  const int state = GameState();
+  HeldLosses::Do what;
+  {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    what = g_losses.On(symbol, which, state, {self, peer, name}, GetTickCount64());
+  }
+  const char* const service = which == HeldLosses::kLogin ? "login" : "matchmaker";
+  if (what == HeldLosses::Do::kHold) Log(LogLevel::Warning, "[EVR.LOGIN] %s connection lost (game state %d): waiting for the next one", service, state);
+  if (what == HeldLosses::Do::kBack) Log(LogLevel::Info, "[EVR.LOGIN] %s connection is back; the game goes on", service);
+  return what == HeldLosses::Do::kHold || what == HeldLosses::Do::kSwallow;
+}
+
 std::uint64_t DispatchHook(void* self, std::uint64_t symbol, std::uint64_t peer, const void* data,
                            std::uint64_t size) {
   if (symbol == kLoginSuccess) {
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (g_haveLogin && (g_broadcaster != self || g_loginPeer != peer)) {
+    if (g_haveLogin && (g_broadcaster != self || g_line.Peer() != peer)) {
       g_party.Lost();
       g_outbox.clear();
       Log(LogLevel::Info, "[EVR.PARTY] new login connection: the old party is gone");
     }
     g_broadcaster = self;
-    g_loginPeer = peer;
+    g_line.LoggedIn(peer);
     g_haveLogin = true;
     EnsureSelf();
   } else if (IsPartyReply(symbol)) {
     std::lock_guard<std::mutex> lock(g_mutex);
+    g_line.Heard(GetTickCount64());
+    if (g_haveLogin && peer != g_line.Peer() && g_otherPeerLogs > 0) {
+      --g_otherPeerLogs;
+      Log(LogLevel::Warning, "[EVR.PARTY] a message came through another connection than the one our requests go to");
+    }
     if (!g_party.Feed(symbol, static_cast<const std::uint8_t*>(data), static_cast<std::size_t>(size),
                       static_cast<std::uint64_t>(std::time(nullptr))))
       Log(LogLevel::Warning, "[EVR.PARTY] reply 0x%016llx unreadable (%llu bytes)", (unsigned long long)symbol,
@@ -1245,7 +1286,53 @@ std::uint64_t DispatchHook(void* self, std::uint64_t symbol, std::uint64_t peer,
       g_wake.notify_one();
     }
   }
+  if (HoldsLoss(self, symbol, peer, data, size)) return 0;
   return g_dispatch(self, symbol, peer, data, size);
+}
+
+void TellHeldLoss() {
+  std::optional<evr_login::HeldLosses::Loss> loss;
+  {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    loss = g_losses.Due(GetTickCount64());
+  }
+  if (!loss) return;
+  Log(LogLevel::Warning, "[EVR.LOGIN] no new connection in time: the game is told");
+  g_dispatch(loss->self, evr_login::tcp_event::kLost, loss->peer, &loss->name, sizeof loss->name);
+}
+
+// The game's login connection now (login_line.h). What CNSProvider::LoginConnected (0x14060C3D0) does: the broadcaster and the
+// connection's name it keeps, then CTcpBroadcaster::ConnectionAlive (this, name) and ConnectionPeer (this, out, name). Both only
+// read, under the game's own lock.
+constexpr std::uint64_t kLoginConnectedVA = 0x14060C3D0, kConnectionPeerVA = 0x140F77FA0;
+constexpr std::uint8_t kLoginConnectedBytes[] = {0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x0D, 0x4D, 0x6A, 0xAA, 0x01, 0x48, 0x85, 0xC9,
+                                                 0x74, 0x1A, 0x48, 0x8B, 0x15, 0x31, 0x6A, 0xAA, 0x01, 0xE8, 0x04, 0xBB, 0x96, 0x00};
+constexpr std::uint8_t kConnectionPeerBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x55, 0x56, 0x57, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B,
+                                                 0xF2, 0x4C, 0x8B, 0x11, 0x49, 0x8B, 0xC8, 0x81, 0xE1, 0xFF, 0x0F, 0x00, 0x00, 0x49};
+constexpr std::uint64_t kLoginBroadcasterVA = 0x1420B2E28, kLoginNameVA = 0x1420B2E18;
+int (*g_loginConnected)() = nullptr;
+std::uint64_t* (*g_connectionPeer)(const void* broadcaster, std::uint64_t* out, std::uint64_t name) = nullptr;
+
+void FindLoginLine() {
+  void* alive = evr::ResolveVA(kLoginConnectedVA);
+  void* peer = evr::ResolveVA(kConnectionPeerVA);
+  const bool ok = alive != nullptr && peer != nullptr && evr::CheckBytes(alive, kLoginConnectedBytes, sizeof kLoginConnectedBytes) &&
+                  evr::CheckBytes(peer, kConnectionPeerBytes, sizeof kConnectionPeerBytes);
+  if (ok) {
+    g_loginConnected = reinterpret_cast<decltype(g_loginConnected)>(alive);
+    g_connectionPeer = reinterpret_cast<decltype(g_connectionPeer)>(peer);
+  }
+  Log(ok ? LogLevel::Info : LogLevel::Warning, "[EVR.PARTY] a new login connection is %s", ok ? "followed" : "NOT followed");
+}
+
+std::uint64_t LoginPeer() {
+  if (g_connectionPeer == nullptr) return LoginLine::kUnknown;
+  const void* broadcaster = *static_cast<void* const*>(evr::ResolveVA(kLoginBroadcasterVA));
+  if (broadcaster == nullptr) return LoginLine::kUnknown;
+  if (g_loginConnected() == 0) return LoginLine::kNone;
+  std::uint64_t peer = LoginLine::kNone;
+  g_connectionPeer(broadcaster, &peer, *static_cast<const std::uint64_t*>(evr::ResolveVA(kLoginNameVA)));
+  return peer;
 }
 
 // Frame: sends what the slots queued, through the login connection.
@@ -1253,12 +1340,23 @@ void Frame() {
   std::vector<Message> out;
   void* broadcaster;
   std::uint64_t peer;
+  TellHeldLoss();
+  const std::uint64_t now = LoginPeer();  // not under our lock: it takes the game's
   {
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (g_outbox.empty() || !g_haveLogin) return;
+    if (!g_haveLogin) return;
+    const LoginLine::News news = g_line.Now(now);
+    if (news == LoginLine::News::kFound) Log(LogLevel::Info, "[EVR.PARTY] login connection found");
+    if (news == LoginLine::News::kDown) Log(LogLevel::Warning, "[EVR.PARTY] the login connection is down: nothing is sent until there is one");
+    if (news == LoginLine::News::kNew) {
+      g_party.Lost();
+      g_outbox.clear();
+      Log(LogLevel::Info, "[EVR.PARTY] the game has a new login connection: requests go there now, the old party is gone");
+    }
+    if (g_outbox.empty() || g_line.Down()) return;
     out.swap(g_outbox);
     broadcaster = g_broadcaster;
-    peer = g_loginPeer;
+    peer = g_line.Peer();
   }
   void** vt = *static_cast<void***>(broadcaster);
   if (vt != evr::ResolveVA(kBroadcasterVtableVA)) {
@@ -1470,6 +1568,7 @@ void Install() {
   if (!evr::HookVA(kPartyMemberStatusVA, kPartyMemberStatusBytes, reinterpret_cast<void*>(&PartyMemberStatusHook),
                    reinterpret_cast<void**>(&g_partyMemberStatus), "party member status"))
     Log(LogLevel::Warning, "[EVR.PARTY] the party tab does not say where members are");
+  FindLoginLine();
   evr::OnFrame(&Frame);
   std::thread(Worker).detach();
   g_installed = true;

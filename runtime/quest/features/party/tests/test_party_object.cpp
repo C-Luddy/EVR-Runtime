@@ -95,6 +95,7 @@ bool FakeSend(void* b, std::uint64_t peer, std::uint64_t symbol, const void* ite
     g_sent.push_back({b, peer, symbol, std::vector<std::uint8_t>(p, p + n)});
     return true;
 }
+std::uint64_t g_linePeer = 0;
 bool g_gameCode = true;
 bool FakeIsGameCode(const void*) { return g_gameCode; }
 std::uint64_t g_self = kMe;
@@ -146,6 +147,8 @@ void Fresh() {
     ops.jsonReset = FakeReset;
     ops.jsonEncode = FakeEncode;
     ops.sendToPeer = FakeSend;
+    g_linePeer = 0;
+    ops.loginPeer = [] { return g_linePeer; };
     ops.isGameCode = FakeIsGameCode;
     ops.selfId = FakeSelf;
     ops.download = [] { return g_download; };
@@ -349,6 +352,33 @@ TEST(PartyObject, CallbacksOutsideGameCodeAreNotCalled) {
     Dispatch(g_broadcaster, sym::kCreateSuccess, kPeer, Two(kParty, kMe).data(), 16);
     Update();
     EXPECT_TRUE(g_calls.empty());
+    EXPECT_EQ(PartyId(), kParty);
+}
+
+// A player's log, 2026-12-29: the network dropped, the game had a new login connection and said nothing.
+TEST(PartyObject, RequestsFollowTheGamesNewLoginConnection) {
+    Fresh();
+    Login();
+    g_linePeer = kPeer;
+    Frame();
+    Slot<void (*)(void*, std::uint64_t)>(8)(Object(), kAliceKey);
+    Frame();
+    ASSERT_EQ(g_sent.size(), 1u);
+    EXPECT_EQ(g_sent[0].peer, kPeer);
+    Dispatch(g_broadcaster, sym::kCreateSuccess, kPeer, Two(kParty, kMe).data(), 16);
+    EXPECT_EQ(PartyId(), kParty);
+    g_sent.clear();
+    g_linePeer = ~0ull;  // down
+    Frame();
+    EXPECT_EQ(PartyId(), kParty);  // it may come back
+    g_linePeer = kPeer + 0x100000000;
+    Frame();
+    EXPECT_EQ(PartyId(), 0u);  // Atlas took us out of it
+    Slot<void (*)(void*, std::uint64_t)>(8)(Object(), kAliceKey);
+    Frame();
+    ASSERT_FALSE(g_sent.empty());
+    EXPECT_EQ(g_sent.back().peer, kPeer + 0x100000000);
+    Dispatch(g_broadcaster, sym::kCreateSuccess, kPeer + 0x100000000, Two(kParty, kMe).data(), 16);
     EXPECT_EQ(PartyId(), kParty);
 }
 

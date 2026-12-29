@@ -3,6 +3,19 @@
 Every release of EVR-Runtime, newest first. "Beta" is the DevTest channel, "stable" is Main. The current stable release is
 1.0.1: everything above it is new for stable players.
 
+## 1.0.9 beta (2026-12-29)
+
+**Fixes (PC and Quest)**
+- Quest: the crash on leaving a lobby. The game followed memory that was already gone when an effect was taken away. PC has
+  the same check. Not yet tested on a headset.
+- A short network drop no longer ends on "Service is unavailable" or "Matchmaker is unavailable" until a restart: when the
+  connection is back within 60 seconds the game goes on. After longer drops the page still comes.
+- Parties work again after a network drop, without a restart. The party you were in is gone: make a new one.
+
+**Logs**
+- The log says when the login connection changes and when a party request gets no answer.
+- Our own lines about the login keep their words in a sent log; names, codes and tokens stay hidden.
+
 ## 1.0.8 beta (2026-12-29)
 
 **Logs (PC and Quest)**
