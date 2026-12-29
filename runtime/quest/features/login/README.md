@@ -11,6 +11,8 @@ On by default. `evr-off-login`: nothing of this happens. `evr-look-login`: hooks
    parties, invites and regions use the same one.
 4. A config with a password signs in by itself, as on PC; then nothing here is used.
 5. The server refuses a session: the next connection goes without it and the session is renewed.
+6. "Logging in" never lasts for ever: a login or profile request that got lost is sent again, and after four tries or 90 seconds the game
+   shows its failure page with RETRY (`runtime/src/login/login_watch.h`). The log says what was missing: `login: still waiting for ...`.
 
 To see the button with a linked account: a file `evr-test-login-failure` beside the switches holds a text that takes the place of the
 server's in any login that fails (`Your Code is: >>> HSHD <<<`). On PC `test_login_failure` in `plugins\config.json` also makes the first

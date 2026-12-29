@@ -12,6 +12,7 @@ seen on a headset. The switches are empty files in the EVR folder (`README.md`).
 | Playing without a Meta account | own platform library: id, name, microphone | on | tests |
 | Party | same, up to 10 | on, no switch | tests, emulator |
 | Short network drops | the loss of the login or matchmaker connection is kept from the game for up to 60 s; party requests follow the new login connection (`login/held_loss.h`, `party/login_line.h`) | on, no switch | tests; on PC in the real game; on a headset: open |
+| Stuck on "Logging in" | a lost login or profile request is sent again; after 4 tries or 90 s the failure page with RETRY (`login/login_watch.h`) | Quest only, on, no switch; PC has a limit for Meta's replies (`login/meta_replies.h`) | tests; on a headset: open |
 | SEND LOGS | same | on, no switch | tests |
 | Friends list | names and online state | on | tests, stand-in |
 | - panel in the menu: pictures, profile page, remove friend, invite | same | on; `evr-off-friendspanel` | tests on the emulator |

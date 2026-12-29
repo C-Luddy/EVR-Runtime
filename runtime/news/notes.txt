@@ -1,3 +1,4 @@
-1.0.9
-- Fixed: crash on leaving lobby
-- Fixed: short network drops
+1.0.10
+- Fixed: Quest login hang
+- Fixed: friends list
+- Fixed: SEND LOGS
