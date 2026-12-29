@@ -23,6 +23,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace evr_party {
@@ -381,6 +382,7 @@ class Party {
         ClearParty();
         Push(EventKind::kLeft);
       }
+      unanswered_ = true;
     }
     if (acceptNext_.partyId == 0 || Busy()) return {};
     const Invite next = acceptNext_;
@@ -388,7 +390,11 @@ class Party {
     return next.partyId == partyId_ ? std::vector<Message>{} : Accept(next);
   }
 
+  /// Whether Tick gave a request up since the last call (for the log).
+  bool TakeUnanswered() { return std::exchange(unanswered_, false); }
+
  private:
+  bool unanswered_ = false;
   std::vector<Message> Accept(const Invite& taken) {
     StartJoin(taken.partyId, taken.senderId);
     return {Targeted(sym::kInviteResponse, selfUuid_, PlayerUuid(taken.senderId), 1)};

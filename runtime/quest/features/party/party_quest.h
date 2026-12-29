@@ -37,5 +37,7 @@ bool OnTcpRaise(std::uint64_t self, std::uint64_t symbol, std::uint64_t peer, st
 
 /// Game-loop thread, once per frame (the frame detour's x1 == 0 pass), with x0 (the CR15Game).
 void OnFrame(void* r15game);
+/// CR15NetGame's state, evr_party::PopupPlace::kUnknown when it cannot be read.
+int GameState();
 
 }  // namespace evr::quest::party

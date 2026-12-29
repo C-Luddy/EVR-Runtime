@@ -74,6 +74,7 @@ add_executable(evr_tests
   tests/party/test_party_request.cpp
   tests/party/test_party_download.cpp
   tests/party/test_party_rules.cpp
+  tests/party/test_login_line.cpp
   tests/party/test_party_invite.cpp
   tests/party/test_friend_requests.cpp
   tests/party/test_party_share.cpp
@@ -82,6 +83,7 @@ add_executable(evr_tests
   tests/combat/test_manifest_merge.cpp
   tests/combat/test_data_open.cpp
   tests/login/test_sign_in.cpp
+  tests/login/test_held_loss.cpp
   tests/effects/test_stray_effects.cpp
   tests/maps/test_lobby_ask.cpp
   tests/maps/test_gpu_guard.cpp
