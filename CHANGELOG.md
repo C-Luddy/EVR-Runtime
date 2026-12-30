@@ -3,6 +3,21 @@
 Every release of EVR-Runtime, newest first. "Beta" is the DevTest channel, "stable" is Main. The current stable release is
 1.0.1: everything above it is new for stable players.
 
+## 1.0.11 beta (2026-12-30)
+
+**New**
+- PC and Quest: how loud each player is, on the tablet. Open LOBBY or PARTY, press a player, then VOLUME: QUIETER and LOUDER, from 0
+  to 200 %. Only for you, and remembered. Tested in VR on PC; not yet on a headset (Quest).
+- PC: ADD FRIEND on the tablet, as on Quest. Tested in VR.
+
+**Fixes (PC and Quest)**
+- Voices no longer cut out so easily when packets get lost or the FPS is low. Only what was really lost is missing, and what
+  comes late is still played. Tested with players on PC; not yet on a headset (Quest).
+- The crash when a party member leaves a match or a lobby. For a moment the game still looked for the leader's lobby after
+  its own was gone. Seen in a Quest player's log; not yet tested on a headset.
+- PC: the crash in the lobby when something changed in the party, from the second lobby visit on. The runtime still spoke to
+  the terminals of the lobby before. Seen six times in a player's log; not yet tried in a real party.
+
 ## 1.0.10 beta (2026-12-29)
 
 **Fixes (Quest)**

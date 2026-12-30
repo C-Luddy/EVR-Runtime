@@ -65,6 +65,8 @@ t drawset $F/drawset/tests/test_drawset.cpp $F/drawset/drawset_quest.cpp runtime
 t vkheap $F/vkheap/tests/test_vkheap.cpp $F/vkheap/vkheap_quest.cpp $HOOK
 t effects $F/effects/tests/test_effects.cpp $F/effects/effects_quest.cpp runtime/quest/hook/import_hook.cpp $HOOK
 t gunvent $F/gunvent/tests/test_gunvent.cpp $F/gunvent/gunvent_quest.cpp runtime/quest/hook/import_hook.cpp $HOOK
+t voice runtime/tests/voice/test_voice.cpp runtime/src/voice/receiver.cpp
+t volume runtime/tests/tablet/test_volume.cpp runtime/src/tablet/volume_panel.cpp
 t arena $F/arena/tests/test_arena.cpp $F/arena/arena_quest.cpp $LOG
 t foveation $F/foveation/tests/test_foveation.cpp $F/foveation/foveation_quest.cpp runtime/quest/hook/import_hook.cpp $HOOK
 t xr_layers $F/sharpmenu/tests/test_xr_layers.cpp

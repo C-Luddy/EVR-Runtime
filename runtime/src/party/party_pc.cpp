@@ -48,6 +48,7 @@
 #include "party/party_request.h"
 #include "party/party_rules.h"
 #include "party/party_share.h"
+#include "party/tablet_friend.h"
 #include "social/social.h"
 
 namespace evr_party {
@@ -609,7 +610,7 @@ std::uint64_t* S_Host(void*, std::uint64_t* out) {
 
 std::uint32_t S_IsHost(void*) {
   std::lock_guard<std::mutex> lock(g_mutex);
-  return g_party.IsHost() ? 1U : 0U;
+  return g_party.HostForGame() ? 1U : 0U;
 }
 
 std::uint64_t S_Id(void*) {
@@ -1559,9 +1560,11 @@ void Install() {
   if (!evr::HookVA(kAccountIndexVA, kAccountIndexBytes, reinterpret_cast<void*>(&AccountIndexHook),
                    reinterpret_cast<void**>(&g_accountIndex), "party member by account"))
     Log(LogLevel::Warning, "[EVR.PARTY] members in a lobby are not recognised: they stay hidden in the staging area");
-  if (!evr::HookVA(kOpenFriendVA, kOpenFriendBytes, reinterpret_cast<void*>(&OpenFriendHook),
-                   reinterpret_cast<void**>(&g_openFriend), "add friend button"))
-    Log(LogLevel::Warning, "[EVR.PARTY] add friend works for players on our own platform only");
+  if (evr::HookVA(kOpenFriendVA, kOpenFriendBytes, reinterpret_cast<void*>(&OpenFriendHook),
+                  reinterpret_cast<void**>(&g_openFriend), "add friend button"))
+    evr::OnFrame(&TabletFriendFrame);  // the button itself, which the stock PC tablet hides
+  else
+    Log(LogLevel::Warning, "[EVR.PARTY] no ADD FRIEND on the tablet: its press cannot be answered");
   if (!evr::HookVA(kPartyMemberIdVA, kPartyMemberIdBytes, reinterpret_cast<void*>(&PartyMemberIdHook),
                    reinterpret_cast<void**>(&g_partyMemberId), "party member id"))
     Log(LogLevel::Warning, "[EVR.PARTY] members on another platform are not recognised");

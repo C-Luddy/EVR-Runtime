@@ -709,6 +709,22 @@ TEST(PartyObject, FourComeBackFromArenaAndTheLeaderChanges) {
     EXPECT_EQ(partyJson(), "");  // not ARENA-1 again: the game would go there
 }
 
+// As CR15NetGame::EndMultiplayer and FollowParty: Leave (18), the lobby is gone, then IsHost (25) decides about following.
+TEST(PartyObject, AMemberWhoLeavesHasNobodyToFollow) {
+    Fresh();
+    Login();
+    Slot<void (*)(void*, std::uint64_t)>(8)(Object(), kAliceKey);
+    Frame();
+    Dispatch(g_broadcaster, sym::kCreateSuccess, kPeer, Two(kParty, kMe).data(), 16);
+    Dispatch(g_broadcaster, sym::kJoinNotify, kPeer, Two(kParty, 0xA11CE).data(), 16);
+    Dispatch(g_broadcaster, sym::kPassNotify, kPeer, Two(kParty, 0xA11CE).data(), 16);
+    Update();
+    const auto host = Slot<std::uint32_t (*)(void*)>(25);
+    EXPECT_EQ(host(Object()), 0u);
+    Slot<void (*)(void*)>(18)(Object());
+    EXPECT_EQ(host(Object()), 1u);
+}
+
 TEST(PartyObject, TheTerminalsHearThatSomeoneLeft) {
     Fresh();
     Login();

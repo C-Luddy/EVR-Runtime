@@ -475,7 +475,7 @@ std::uint64_t S_Host(void*) {  // Quest: in x0
 }
 std::uint32_t S_IsHost(void*) {
     std::lock_guard<std::mutex> lock(g_mutex);
-    return g_party.IsHost() ? 1U : 0U;
+    return g_party.HostForGame() ? 1U : 0U;
 }
 std::uint64_t S_Id(void*) {
     std::lock_guard<std::mutex> lock(g_mutex);

@@ -12,8 +12,12 @@ seen on a headset. The switches are empty files in the EVR folder (`README.md`).
 | Playing without a Meta account | own platform library: id, name, microphone | on | tests |
 | Party | same, up to 10 | on, no switch | tests, emulator |
 | Short network drops | the loss of the login or matchmaker connection is kept from the game for up to 60 s; party requests follow the new login connection (`login/held_loss.h`, `party/login_line.h`) | on, no switch | tests; on PC in the real game; on a headset: open |
+| Crash when a party member leaves | from the moment of Leave the game is told it leads itself (`party/party_rules.h` HostForGame) | the same | tests; on a headset: open |
 | Stuck on "Logging in" | a lost login or profile request is sent again; after 4 tries or 90 s the failure page with RETRY (`login/login_watch.h`) | Quest only, on, no switch; PC has a limit for Meta's replies (`login/meta_replies.h`) | tests; on a headset: open |
 | SEND LOGS | same | on, no switch | tests |
+| Voices at lost packets and low FPS | same code (`runtime/src/voice`); Quest also sends the whole microphone after a slow frame (`ovrplatform`) | on, no switch | PC: with players; Quest: tests, headset open |
+| Tablet: VOLUME on a player's page, which opens QUIETER, the level and LOUDER | same code (`runtime/src/tablet`); in Echo Arena too; levels in `evr-voice-volume.txt`, no names | on, no switch; off without the voice fix | PC: seen in VR; Quest: tests with a stand-in, headset open |
+| Tablet: ADD FRIEND | stock on Quest; on PC the script's question for the headset is answered with yes (`party/tablet_friend.h`) | on, no switch | PC: seen in VR |
 | Friends list | names and online state | on | tests, stand-in |
 | - panel in the menu: pictures, profile page, remove friend, invite | same | on; `evr-off-friendspanel` | tests on the emulator |
 | Create game, join by code | same, code and expiry on the page; join through the menu's PLAY. No copy to a clipboard: nowhere to paste it in the headset | on; `evr-off-invite` | tests on the emulator, stand-in server |

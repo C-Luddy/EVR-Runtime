@@ -72,6 +72,7 @@ add_executable(evr_tests
   tests/social/test_recents.cpp
   tests/friends/test_friends_layout.cpp
   tests/party/test_party_request.cpp
+  tests/party/test_tablet_friend.cpp
   tests/party/test_party_download.cpp
   tests/party/test_party_rules.cpp
   tests/party/test_login_line.cpp
@@ -85,6 +86,8 @@ add_executable(evr_tests
   tests/login/test_sign_in.cpp
   tests/login/test_held_loss.cpp
   tests/login/test_login_watch.cpp
+  tests/voice/test_voice.cpp src/voice/receiver.cpp
+  tests/tablet/test_volume.cpp src/tablet/volume_panel.cpp src/tablet/volume_page.cpp
   tests/effects/test_stray_effects.cpp
   tests/maps/test_lobby_ask.cpp
   tests/maps/test_gpu_guard.cpp
@@ -141,7 +144,8 @@ target_include_directories(evr_core PUBLIC include)
 target_link_libraries(evr_core PUBLIC evr_minhook winhttp)
 
 add_library(evr_runtime SHARED src/runtime_main.cpp src/menu/create_join_pc.cpp src/menu/invite_pc.cpp src/menu/regions_pc.cpp src/menu/config_switch.cpp src/menu/config_switch_pc.cpp
-  src/effects/effects_pc.cpp src/maps/maps_pc.cpp src/maps/lobby_ask_pc.cpp src/core/gpu_lost_pc.cpp
+  src/effects/effects_pc.cpp src/voice/receiver.cpp src/voice/voice_pc.cpp src/tablet/volume_panel.cpp src/tablet/volume_page.cpp src/tablet/volume_pc.cpp
+  src/core/script_library_pc.cpp src/party/tablet_friend_pc.cpp src/maps/maps_pc.cpp src/maps/lobby_ask_pc.cpp src/core/gpu_lost_pc.cpp
   src/friends/friends_install_pc.cpp src/friends/friends_panel_resources.cpp src/friends/friends_panel_pc.cpp
   src/logs/logs.cpp src/friends/menu_friends_pack.cpp src/friends/menu_friends_recents.cpp src/friends/menu_friends_profile.cpp src/friends/menu_friends_avatars.cpp
   src/social/social_pc.cpp src/login/login_pc.cpp src/login/sign_in_pc.cpp src/login/sign_in_card.cpp src/login/ovr_platform_pc.cpp src/login/ovr_diag_pc.cpp
