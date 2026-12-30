@@ -6,8 +6,8 @@
 //   enforcement/journals  the guild's kicks and suspensions
 //   player/statistics, earlyquit/history (global operators only)
 //   enforcement/kick, enforcement/mute, enforcement/mutes
-// Atlas checks the role again at each kick, suspension and mute. The limit of 5 hours for who has the enforcer role alone
-// is checked here only, as the website does with its own limits.
+// On the EchoVRCE server they go through the website's server (/api/v3/game-moderator, in echovrce-web), which lets only
+// these through and checks the role and the 5 hours of who has the enforcer role alone. Atlas checks the role again.
 // Pure logic, PC and Quest.
 #pragma once
 
@@ -26,7 +26,7 @@ namespace evr_moderator {
 class Site {
  public:
   struct Io {
-    /// POST /v2/rpc/<id>; an answer of more than `most` bytes is a failure.
+    /// One of Atlas's calls; an answer of more than `most` bytes is a failure.
     std::function<Reply(const std::string& id, const std::string& json, std::size_t most)> call;
     std::function<std::string()> token;  // the player's, "" when there is none
     std::function<std::uint64_t()> ms;
@@ -83,6 +83,12 @@ class Site {
 
 /// One of Atlas's calls (moderator_call.cpp). Worker threads only. Status 0: no answer.
 Reply CallAtlas(const std::string& id, const std::string& json, std::size_t most);
+
+/// Where a call goes. The game's entrance of the EchoVRCE server has no moderator calls, so there the website's server
+/// passes them on. Any other server is asked itself: its token never goes to echovrce.com.
+std::string AddressOf(const std::string& serviceBase, const std::string& id);
+/// A gateway's "nobody answered me": what was asked may have been done.
+constexpr bool Unanswered(long status) { return status == 502 || status == 504 || (status >= 520 && status <= 524); }
 
 /// The account id in a session token, "" when there is none.
 std::string AccountOf(const std::string& token);

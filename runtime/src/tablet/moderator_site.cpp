@@ -83,6 +83,15 @@ std::int64_t DiscordSince(const std::string& id) {
 
 }  // namespace
 
+std::string AddressOf(const std::string& base, const std::string& id) {
+  const std::size_t scheme = base.find("://"), from = scheme == std::string::npos ? 0 : scheme + 3;
+  std::string host = base.substr(from, base.find_first_of(":/?#", from) - from);
+  for (char& c : host)
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
+  if (host == "g.echovrce.com") return "https://echovrce.com/api/v3/game-moderator/" + id;
+  return base + "/v2/rpc/" + id + "?unwrap";
+}
+
 std::string AccountOf(const std::string& token) {
   const std::size_t from = token.find('.'), to = from == std::string::npos ? from : token.find('.', from + 1);
   if (to == std::string::npos) return "";

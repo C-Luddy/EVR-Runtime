@@ -10,9 +10,9 @@ namespace evr_moderator {
 Reply CallAtlas(const std::string& id, const std::string& body, std::size_t most) {
   const std::string base = evr_social::ServiceBase(), token = evr_social::Token();
   if (base.empty() || token.empty()) return {false, 0, "no_token", ""};
-  const evr::HttpReply r = evr::Http("POST", base + "/v2/rpc/" + id + "?unwrap", token, body, most);
+  const evr::HttpReply r = evr::Http("POST", AddressOf(base, id), token, body, most);
   if (!r.ok || r.status != 200) evr::Log(evr::LogLevel::Info, "[EVR.MODERATOR] moderator: %s was refused, status %ld", id.c_str(), r.ok ? r.status : 0);
-  return {r.ok && r.status == 200, r.ok ? r.status : 0, "", r.body};
+  return {r.ok && r.status == 200, r.ok && !Unanswered(r.status) ? r.status : 0, "", r.body};
 }
 
 }  // namespace evr_moderator
