@@ -12,6 +12,7 @@ Every release of EVR-Runtime, newest first. "Beta" is the DevTest channel, "stab
 **Fixes (PC and Quest)**
 - Parties: when the leader's match is full, a member waits for the leader's next lobby instead of asking for the full one again and
   again. Not yet tried in a real party.
+- An empty or wrong value from the server for an invite, a region or a guild no longer crashes the game. By brysonak.
 
 **Fixes (Quest)**
 - More FPS when it is slow, with the same picture: a slow frame no longer waits for the display on top of its own work, and each
