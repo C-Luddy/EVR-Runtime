@@ -47,6 +47,7 @@ std::mutex g_mutex;  // never held in a call to the game
 Levels g_levels;
 Page g_page;
 void* g_owner = nullptr;  // the button system whose page `g_page` is
+bool g_linksOff = false;  // the page's links to the two tiles (SetLinks)
 std::uint64_t g_nameless = 0;  // since when a player's page is up without a name, ms
 std::atomic<bool> g_on{false};
 std::atomic<unsigned> g_said{0};
@@ -55,26 +56,83 @@ void Say(unsigned bit, const char* line) {  // once
   if ((g_said.fetch_or(1u << bit) & 1u << bit) == 0 && g_platform.log != nullptr) g_platform.log(line);
 }
 
-/// The text an element shows now, read as CUICanvasInstance::SetText finds the place it writes to. "": none.
-std::string_view TextOf(const Canvas& at, std::uint64_t name) {
-  constexpr std::size_t kElements = 0x90, kElementCount = 0xC0, kStrings = 0x268;                     // CUICanvasInstance
-  constexpr std::size_t kElement = 0xE0, kType = 0x08, kString = 0x90, kCapacity = 0x94, kChars = 0x38;  // an element; CStringTable
-  constexpr std::uint32_t kText = 1;
+// CUICanvasInstance, an element of it, and CStringTable
+constexpr std::size_t kElements = 0x90, kElementCount = 0xC0, kStrings = 0x268;
+constexpr std::size_t kElement = 0xE0, kType = 0x08, kHidden = 0x10, kColour = 0x78, kString = 0x90, kCapacity = 0x94, kChars = 0x38;
+constexpr std::uint32_t kText = 1;
+
+struct Element {
+  const void* canvas = nullptr;
+  char* row = nullptr;  // null: there is none
+};
+Element Find(const Canvas& at, std::uint64_t name) {
   std::uint32_t number = ~0u;
   const void* const canvas = g_platform.element(at, name, &number);
   if (canvas == nullptr || number >= At<std::uint64_t>(canvas, kElementCount)) return {};
-  const char* const elements = At<const char*>(canvas, kElements);
-  if (elements == nullptr) return {};
-  const char* const element = elements + number * kElement;
-  if (At<std::uint32_t>(element, kType) != kText) return {};
-  const char* const places = At<const char*>(canvas, kStrings);
-  const char* const chars = At<const char*>(canvas, kStrings + kChars);
+  char* const rows = At<char*>(canvas, kElements);
+  return rows != nullptr ? Element{canvas, rows + number * kElement} : Element{};
+}
+
+/// The text an element shows now, read as CUICanvasInstance::SetText finds the place it writes to. "": none.
+std::string_view TextOf(const Canvas& at, std::uint64_t name) {
+  const Element e = Find(at, name);
+  if (e.row == nullptr || At<std::uint32_t>(e.row, kType) != kText) return {};
+  const char* const places = At<const char*>(e.canvas, kStrings);
+  const char* const chars = At<const char*>(e.canvas, kStrings + kChars);
   if (places == nullptr || chars == nullptr) return {};
-  const char* const text = chars + At<std::uint32_t>(places, std::size_t{At<std::uint32_t>(element, kString)} * 4);
-  const std::size_t most = std::min<std::size_t>(At<std::uint32_t>(element, kCapacity), 128);
+  const char* const text = chars + At<std::uint32_t>(places, std::size_t{At<std::uint32_t>(e.row, kString)} * 4);
+  const std::size_t most = std::min<std::size_t>(At<std::uint32_t>(e.row, kCapacity), 128);
   std::size_t n = 0;
   while (n < most && text[n] != 0) ++n;
   return {text, n};
+}
+
+// The page's script fills its elements through links that CCanvasUICS::UpdateBindings follows at every frame: a variable
+// of the script goes to the text, the picture or the visibility of an element. For our tiles they would win over us at
+// every frame, so they are off while the tiles are ours: that function passes over a kind above 7.
+constexpr std::size_t kLinks = 0x138, kLinkCount = 0x168, kLinkLock = 0x178;                                    // CCanvasUICS
+constexpr std::size_t kLink = 0x28, kLinkCanvas = 0x06, kLinkKind = 0x0C, kLinkElement = 0x10;                 // a link
+constexpr std::uint32_t kLinkOff = 0x100, kColourLink = 2, kMostLinks = 1 << 16;
+
+/// Switches the links of our tiles off or on. How many were; -1: the game holds the table, again at the next frame.
+int SetLinks(const Canvas& at, bool on) {
+  auto* const lock = At<std::atomic<std::uint32_t>*>(at.system, kLinkLock);
+  if (lock == nullptr) return 0;
+  for (int turn = 0;; ++turn) {  // the game's own spin lock
+    std::uint32_t open = 0;
+    if (lock->compare_exchange_weak(open, 1, std::memory_order_acquire)) break;
+    if (turn == 2000) return -1;
+  }
+  int changed = 0;
+  char* const links = At<char*>(at.system, kLinks);
+  const std::uint64_t count = links != nullptr ? At<std::uint64_t>(at.system, kLinkCount) : 0;
+  for (std::uint64_t i = 0; count <= kMostLinks && i < count; ++i) {
+    char* const link = links + i * kLink;
+    if (At<std::uint16_t>(link, kLinkCanvas) != (at.handle & 0xFFFF)) continue;
+    const std::uint32_t kind = At<std::uint32_t>(link, kLinkKind);
+    if (((kind & kLinkOff) != 0) != on) continue;
+    const std::uint64_t element = At<std::uint64_t>(link, kLinkElement);
+    for (const Tile& t : kTiles) {
+      if (element != t.back && element != t.picture && element != t.label && element != t.level) continue;
+      if (element == t.back && (kind & ~kLinkOff) == kColourLink) continue;  // all eight tiles have the same
+      const std::uint32_t now = kind ^ kLinkOff;
+      std::memcpy(link + kLinkKind, &now, sizeof(now));
+      ++changed;
+      break;
+    }
+  }
+  lock->store(0, std::memory_order_release);
+  return changed;
+}
+
+/// Something took the tiles off the page after all.
+bool Hidden(const Canvas& at) {
+  for (const Tile& t : kTiles)
+    for (std::uint64_t name : {t.back, t.label}) {
+      const Element e = Find(at, name);
+      if (e.row != nullptr && At<std::uint32_t>(e.row, kHidden) != 0) return true;
+    }
+  return false;
 }
 
 struct Found {
@@ -121,6 +179,9 @@ void Draw(const Canvas& at, int percent) {
     g_platform.picture(at, kTiles[i].picture, kSprite[i]);
     g_platform.text(at, kTiles[i].label, kLabel[i]);
     g_platform.text(at, kTiles[i].level, level);
+    // The script never gave tile 6's level a colour: both have the one of the text above.
+    const Element from = Find(at, kTiles[i].label), to = Find(at, kTiles[i].level);
+    if (from.row != nullptr && to.row != nullptr) std::memcpy(to.row + kColour, from.row + kColour, 3 * sizeof(float));
     for (std::uint64_t e : {kTiles[i].back, kTiles[i].picture, kTiles[i].label, kTiles[i].level}) g_platform.show(at, e, true);
   }
 }
@@ -142,26 +203,41 @@ void UpdatePage(void* buttons) {
   Say(2, "volume: the tablet's player page is there");
   // The canvas is needed for whose page it is, so only while the page is up.
   Canvas at;
-  if ((f.boxes.live & 1u << kStats) != 0) {
+  const bool up = (f.boxes.live & 1u << kStats) != 0;
+  bool ours = false;
+  {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    ours = g_owner == buttons && (g_page.Taken() || g_linksOff);
+  }
+  if (up || ours) {
     at = g_platform.canvas(At<void*>(buttons, kSpace), kPageActor);
-    if (at.system == nullptr) return Say(3, "volume: off: the tablet's player page has no canvas");
+    if (at.system == nullptr) {
+      std::lock_guard<std::mutex> lock(g_mutex);
+      if (g_owner == buttons) g_page = {}, g_linksOff = false;  // the links went with the canvas
+      if (up) Say(3, "volume: off: the tablet's player page has no canvas");
+      return;
+    }
   }
   const std::uint64_t player = at.system != nullptr ? KeyOf(TextOf(at, kTitle)) : 0;
   const std::uint64_t now = g_platform.now();
   Todo todo;
   int percent = kStock;
-  bool nameless = false;
+  bool nameless = false, taken = false, linksOff = false;
   {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_owner != buttons) {
-      if ((f.boxes.live & 1u << kStats) == 0) return;
+      if (!up) return;
       g_owner = buttons;
       g_page = {};
+      g_linksOff = false;
     }
     percent = g_levels.Of(player);
+    ours = g_page.Pressable() != 0;
     todo = g_page.Step(f.boxes, player, percent, now);
-    if (at.system == nullptr || player != 0) g_nameless = 0;
+    if (!up || player != 0) g_nameless = 0;
     else if (g_nameless == 0) g_nameless = now;
+    taken = g_page.Taken();
+    linksOff = g_linksOff;
     nameless = g_nameless != 0 && now - g_nameless > 1000;
   }
   if (nameless) Say(5, "volume: a player's page has no name on it");
@@ -172,6 +248,26 @@ void UpdatePage(void* buttons) {
   }
   if (todo.take)
     for (unsigned o : {kDown, kUp}) g_platform.enable(buttons, f.handle[o], kByScript);
+  if (!taken && linksOff && SetLinks(at, true) >= 0) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_linksOff = false;
+  }
+  if (taken) {
+    {
+      std::lock_guard<std::mutex> lock(g_mutex);
+      g_linksOff = true;
+    }
+    const int off = SetLinks(at, false);  // at every frame: the script may make new ones
+    if (off > 0) {
+      char line[96];
+      std::snprintf(line, sizeof(line), "volume: %d of the page's own links to the two tiles are off", off);
+      Say(7, line);
+    }
+    if (up && ours && !todo.draw && Hidden(at)) {
+      Say(8, "volume: the tiles were hidden: shown again");
+      todo.draw = true;
+    }
+  }
   if (todo.draw) {
     Draw(at, percent);
     Say(4, "volume: shown on a player's page");
@@ -262,6 +358,7 @@ int PercentOf(void* voip, std::uint32_t user) {
 }
 
 void ResetForTest() {
+  g_linksOff = false;
   g_on = false;
   g_said = 0;
   g_levels = {};

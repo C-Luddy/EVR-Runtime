@@ -119,7 +119,7 @@ struct Boxes {
 struct Todo {
   bool take = false;   // switch our two boxes on
   bool draw = false;   // write the tiles' texts and pictures, and show them
-  bool leave = false;  // hide the tiles and switch the boxes off
+  bool leave = false;  // hide the tiles, switch the boxes off, give the tiles back to the page's script
 };
 
 /// What to do at each update of the page. `player`: whose page it is (0: not known), `percent` that player's level.
@@ -129,8 +129,11 @@ class Page {
     constexpr unsigned kOurs = 1u << kDown | 1u << kUp;
     Todo todo;
     const bool up = (boxes.live & 1u << kStats) != 0, own = (boxes.live & 1u << kGhostAll) != 0;
-    if (!up) {  // closed or sliding out: the tiles go with it
+    if (!up) {  // closed or sliding out: the tiles go with it, and are given back once it is out of sight
+      if (shown_) down_ = nowMs;
       shown_ = false;
+      todo.leave = taken_ && nowMs - down_ >= kSlideMs;
+      if (todo.leave) taken_ = false;
       return todo;
     }
     if (own || player == 0) {
@@ -157,10 +160,13 @@ class Page {
   }
   /// The player whose tiles can be pressed now, 0: none.
   std::uint64_t Pressable() const { return shown_ ? player_ : 0; }
+  /// The two tiles are ours, also while the page slides out.
+  bool Taken() const { return taken_; }
+  static constexpr std::uint64_t kSlideMs = 700;
 
  private:
   bool shown_ = false, taken_ = false;
-  std::uint64_t player_ = 0, next_ = 0;
+  std::uint64_t player_ = 0, next_ = 0, down_ = 0;
   int percent_ = kStock, again_ = 0;
 };
 

@@ -191,11 +191,47 @@ struct Tablet {
   void Up(unsigned options) {  // the page's script
     for (unsigned o = 0; o < 8; ++o) reasons[o] = (options >> o & 1) ? 0 : 1;
     for (int o : {6, 7})
-      for (const char* e : {"button_%d_bg", "button_%d_sprite", "option_%d_action_label", "option_%d_state_label"}) shown.erase(Sym(e, o));
+      for (const char* e : {"button_%d_bg", "button_%d_sprite", "option_%d_action_label", "option_%d_state_label"}) Show(Sym(e, o), false);
   }
-  // CUICanvasInstance: element 0 a picture, 1 the title
+  // CUICanvasInstance: element 0 a picture, 1 the title, then the tiles' (0xE0 each)
   alignas(8) char page[0x2B0] = {};
-  alignas(8) char elements[2 * 0xE0] = {};
+  alignas(8) char elements[10 * 0xE0] = {};
+  // CCanvasUICS with its links, followed at every frame as UpdateBindings does
+  alignas(8) char system[0x200] = {};
+  std::vector<char> links;
+  std::uint32_t lock = 0;
+  std::vector<std::uint64_t> tiles;
+  int flips = 0;  // the visibility of an element went to and fro
+  bool script = false;  // the page's script has 6 and 7 hidden
+  void Link(std::uint64_t element, std::uint32_t kind, std::uint16_t canvas = 1) {
+    links.resize(links.size() + 0x28);
+    char* const l = &links[links.size() - 0x28];
+    Put<std::uint16_t>(l, 6, canvas), Put<std::uint32_t>(l, 0xC, kind), Put<std::uint64_t>(l, 0x10, element);
+    Put<const void*>(system, 0x138, links.data()), Put<std::uint64_t>(system, 0x168, links.size() / 0x28);
+  }
+  std::uint32_t Kind(std::size_t i) const {
+    std::uint32_t k;
+    std::memcpy(&k, &links[i * 0x28 + 0xC], 4);
+    return k;
+  }
+  void Show(std::uint64_t e, bool on) {
+    if (on != (shown.count(e) != 0)) ++flips;
+    on ? (void)shown.insert(e) : (void)shown.erase(e);
+    for (std::size_t i = 0; i < tiles.size(); ++i)
+      if (tiles[i] == e) Put<std::uint32_t>(elements, (i + 2) * 0xE0 + 0x10, on ? 0 : 1);
+  }
+  void Bindings() {
+    EXPECT_EQ(lock, 0u);
+    for (std::size_t i = 0; i < links.size() / 0x28; ++i) {
+      std::uint64_t e;
+      std::uint16_t canvas;
+      std::memcpy(&e, &links[i * 0x28 + 0x10], 8), std::memcpy(&canvas, &links[i * 0x28 + 6], 2);
+      if (canvas != 1) continue;
+      if (Kind(i) == 3) Show(e, false);
+      if (Kind(i) == 0) texts[e] = "";
+      if (Kind(i) == 6) pictures[e] = 0;
+    }
+  }
   std::uint32_t places[4] = {0, 0, 0, 5};
   char chars[64] = "none";
   void Title(const char* name) { std::snprintf(chars + 5, 30, "%s", name); }
@@ -203,7 +239,10 @@ struct Tablet {
     for (unsigned o = 0; o < 8; ++o) reasons[o] |= 2;
   }
   void Frames(int n) {
-    for (int i = 0; i < n; ++i) now += 100, OnUpdate(buttons);
+    for (int i = 0; i < n; ++i) {
+      now += 100, OnUpdate(buttons);
+      if (script) Bindings();
+    }
   }
   void Press(std::uint64_t box, const char* what = "delegate_OnRelease") {
     char e[evr::event_layout::kEventBytes] = {};
@@ -250,18 +289,19 @@ Tablet::Tablet() {
     EXPECT_EQ(space, g_t);
     EXPECT_EQ(actor, kPageActor);
     ++g_t->canvases;
-    return g_t->canvas ? Canvas{g_t, 0x20001} : Canvas{};
+    return g_t->canvas ? Canvas{g_t->system, 0x20001} : Canvas{};
   };
-  Put<const void*>(page, 0x90, elements), Put<std::uint64_t>(page, 0xC0, 2), Put<const void*>(page, 0x268, places);
+  Put<const void*>(page, 0x90, elements), Put<std::uint64_t>(page, 0xC0, 10), Put<const void*>(page, 0x268, places);
   Put<const void*>(page, 0x268 + 0x38, chars);
   Put<std::uint32_t>(elements, 0xE0 + 8, 1), Put<std::uint32_t>(elements, 0xE0 + 0x90, 3), Put<std::uint32_t>(elements, 0xE0 + 0x94, 30);
   g_platform.element = [](const Canvas& at, std::uint64_t name, std::uint32_t* number) -> const void* {
     EXPECT_EQ(at.handle, 0x20001u);
-    if (name != evr::Symbol64("title")) return nullptr;
-    *number = 1;
+    const auto tile = std::find(g_t->tiles.begin(), g_t->tiles.end(), name);
+    if (name != evr::Symbol64("title") && tile == g_t->tiles.end()) return nullptr;
+    *number = tile == g_t->tiles.end() ? 1 : 2 + static_cast<std::uint32_t>(tile - g_t->tiles.begin());
     return g_t->page;
   };
-  g_platform.show = [](const Canvas&, std::uint64_t e, bool on) { on ? (void)g_t->shown.insert(e) : (void)g_t->shown.erase(e); };
+  g_platform.show = [](const Canvas&, std::uint64_t e, bool on) { g_t->Show(e, on); };
   g_platform.text = [](const Canvas& at, std::uint64_t e, const char* s) {
     EXPECT_EQ(at.handle, 0x20001u);
     g_t->texts[e] = s;
@@ -272,6 +312,9 @@ Tablet::Tablet() {
   g_platform.read = [] { return g_t->saved; };
   g_platform.save = [](const std::string& s) { g_t->saved = s; };
   g_platform.log = [](const char* l) { g_t->logs.emplace_back(l); };
+  for (int o : {6, 7})
+    for (const char* e : {"button_%d_bg", "button_%d_sprite", "option_%d_action_label", "option_%d_state_label"}) tiles.push_back(Sym(e, o));
+  Put<const void*>(system, 0x178, &lock);
   Up(0);
   Closed();
 }
@@ -331,6 +374,79 @@ TEST(VolumeTablet, AnotherPlayersPage) {
   again.saved = saved;
   ASSERT_TRUE(Start(true));
   EXPECT_EQ(PercentOf(v.at, 1), 80);
+}
+
+// Seen in VR on 2026-12-30: the page's links hid the tiles again at every frame, and they flashed.
+TEST(VolumeTablet, ThePagesOwnLinksDoNotWin) {
+  Tablet t;
+  const std::uint64_t bg = Tablet::Sym("button_%d_bg", 6), level = Tablet::Sym("option_%d_state_label", 7), other = Tablet::Sym("button_%d_bg", 4);
+  for (std::uint64_t e : t.tiles) t.Link(e, 3);
+  for (int o : {6, 7}) {
+    t.Link(Tablet::Sym("option_%d_action_label", o), 0), t.Link(Tablet::Sym("option_%d_state_label", o), 0);
+    t.Link(Tablet::Sym("button_%d_sprite", o), 6), t.Link(Tablet::Sym("option_%d_state_label", o), 2);
+  }
+  const std::size_t ours = t.links.size() / 0x28;
+  t.Link(bg, 2), t.Link(other, 3), t.Link(bg, 3, 2);  // the colour all tiles have, another tile, another canvas
+  t.script = true;
+  const auto stock = t.links;
+  const float grey[3] = {0.78f, 0.78f, 0.78f};
+  std::memcpy(t.elements + (2 + 2) * 0xE0 + 0x78, grey, 12), std::memcpy(t.elements + (2 + 6) * 0xE0 + 0x78, grey, 12);
+  ASSERT_TRUE(Start(true));
+  t.Title("SomeBody");
+  t.Frames(2);
+  EXPECT_EQ(t.links, stock) << "closed: nothing is touched";
+  t.Up(kOther);
+  t.flips = 0;
+  t.Frames(50);
+  EXPECT_EQ(t.shown.size(), 8u);
+  EXPECT_EQ(t.flips, 8) << "shown once, never flashing";
+  EXPECT_EQ(t.texts[level], "100%");
+  EXPECT_NE(t.pictures[Tablet::Sym("button_%d_sprite", 6)], 0u);
+  EXPECT_EQ(std::memcmp(t.elements + (2 + 3) * 0xE0 + 0x78, grey, 12), 0);
+  for (std::size_t i = 0; i < ours; ++i) EXPECT_GT(t.Kind(i), 7u) << i;
+  EXPECT_EQ(t.Kind(ours), 2u);
+  EXPECT_EQ(t.Kind(ours + 1), 3u);
+  EXPECT_EQ(t.Kind(ours + 2), 3u);
+  EXPECT_TRUE(t.Said("16 of the page's own links"));
+  t.Press(kBox + 7), t.Frames(3);
+  EXPECT_EQ(t.texts[level], "110%");
+  t.Link(bg, 3);  // the script made a new one
+  t.Frames(2);
+  EXPECT_EQ(t.shown.size(), 8u);
+  t.lock = 1;  // the game is at its table: we do not wait for it
+  t.script = false, t.Frames(2), t.script = true;
+  t.lock = 0;
+  t.Closed();
+  t.Frames(3);
+  EXPECT_EQ(t.shown.size(), 8u) << "the tiles slide out with the page";
+  t.lock = 1, t.script = false;
+  t.Frames(10);
+  EXPECT_GT(t.Kind(0), 7u) << "held just then";
+  t.lock = 0, t.script = true;
+  t.Frames(2);
+  EXPECT_TRUE(t.shown.empty());
+  EXPECT_EQ(std::memcmp(t.links.data(), stock.data(), stock.size()), 0) << "all given back";
+  const int looks = t.canvases;
+  t.Frames(5);
+  EXPECT_EQ(t.canvases, looks) << "and nothing more to do";
+  t.Up(kOther), t.Frames(2);
+  EXPECT_EQ(t.shown.size(), 8u);
+  t.Title("Me"), t.Up(kOwn), t.Frames(2);
+  EXPECT_TRUE(t.shown.empty());
+  EXPECT_EQ(std::memcmp(t.links.data(), stock.data(), stock.size()), 0);
+}
+
+TEST(VolumeTablet, TheCanvasGoesWhileItIsOurs) {
+  Tablet t;
+  t.Link(t.tiles[0], 3);
+  Start(true);
+  t.Title("SomeBody"), t.Up(kOther), t.Frames(2);
+  t.canvas = false;
+  t.Closed(), t.Frames(20);
+  const int looks = t.canvases;
+  t.Frames(5);
+  EXPECT_EQ(t.canvases, looks);
+  EXPECT_FALSE(t.Said("no canvas"));
 }
 
 TEST(VolumeTablet, WhatIsMissingKeepsItAway) {
