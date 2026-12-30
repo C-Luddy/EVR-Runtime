@@ -193,6 +193,12 @@ struct Tablet {
     for (int o : {6, 7})
       for (const char* e : {"button_%d_bg", "button_%d_sprite", "option_%d_action_label", "option_%d_state_label"}) shown.erase(Sym(e, o));
   }
+  // CUICanvasInstance: element 0 a picture, 1 the title
+  alignas(8) char page[0x2B0] = {};
+  alignas(8) char elements[2 * 0xE0] = {};
+  std::uint32_t places[4] = {0, 0, 0, 5};
+  char chars[64] = "none";
+  void Title(const char* name) { std::snprintf(chars + 5, 30, "%s", name); }
   void Closed() {
     for (unsigned o = 0; o < 8; ++o) reasons[o] |= 2;
   }
@@ -246,6 +252,15 @@ Tablet::Tablet() {
     ++g_t->canvases;
     return g_t->canvas ? Canvas{g_t, 0x20001} : Canvas{};
   };
+  Put<const void*>(page, 0x90, elements), Put<std::uint64_t>(page, 0xC0, 2), Put<const void*>(page, 0x268, places);
+  Put<const void*>(page, 0x268 + 0x38, chars);
+  Put<std::uint32_t>(elements, 0xE0 + 8, 1), Put<std::uint32_t>(elements, 0xE0 + 0x90, 3), Put<std::uint32_t>(elements, 0xE0 + 0x94, 30);
+  g_platform.element = [](const Canvas& at, std::uint64_t name, std::uint32_t* number) -> const void* {
+    EXPECT_EQ(at.handle, 0x20001u);
+    if (name != evr::Symbol64("title")) return nullptr;
+    *number = 1;
+    return g_t->page;
+  };
   g_platform.show = [](const Canvas&, std::uint64_t e, bool on) { on ? (void)g_t->shown.insert(e) : (void)g_t->shown.erase(e); };
   g_platform.text = [](const Canvas& at, std::uint64_t e, const char* s) {
     EXPECT_EQ(at.handle, 0x20001u);
@@ -273,8 +288,7 @@ TEST(VolumeTablet, AnotherPlayersPage) {
   t.Frames(3);
   EXPECT_EQ(t.canvases, 0) << "nothing is looked up while the page is closed";
   EXPECT_TRUE(t.shown.empty());
-  OnTitle(&t, 0x20001, "SomeBody");
-  OnTitle(&t, 0x20002, "PARTY MEMBER");  // another canvas
+  t.Title("SomeBody");
   t.Up(kOther);
   t.Frames(1);
   EXPECT_EQ(t.shown.size(), 8u);
@@ -303,7 +317,7 @@ TEST(VolumeTablet, AnotherPlayersPage) {
   t.Frames(1);
   t.Press(kBox + 7);
   EXPECT_EQ(PercentOf(v.at, 1), 80) << "a closed page takes no press";
-  OnTitle(&t, 0x20001, "Me");
+  t.Title("Me");
   t.Up(kOwn);
   t.reasons[6] = t.reasons[7] = 0;  // the script forgot ours
   t.Frames(1);
@@ -324,7 +338,7 @@ TEST(VolumeTablet, WhatIsMissingKeepsItAway) {
     Tablet t;
     EXPECT_FALSE(Start(false));
     EXPECT_TRUE(t.Said("voice fix"));
-    OnTitle(&t, 0x20001, "SomeBody"), t.Up(kOther), t.Frames(2);
+    t.Title("SomeBody"), t.Up(kOther), t.Frames(2);
     EXPECT_TRUE(t.shown.empty());
     EXPECT_EQ(t.updates, 2);
   }
@@ -332,17 +346,34 @@ TEST(VolumeTablet, WhatIsMissingKeepsItAway) {
     Tablet t;
     t.canvas = false;
     Start(true);
-    OnTitle(&t, 0x20001, "SomeBody"), t.Up(kOther), t.Frames(20);
+    t.Title("SomeBody"), t.Up(kOther), t.Frames(20);
     EXPECT_TRUE(t.shown.empty());
     EXPECT_EQ(t.reasons[6], 1);
     EXPECT_EQ(std::count_if(t.logs.begin(), t.logs.end(), [](const std::string& l) { return l.find("no canvas") != std::string::npos; }), 1);
+  }
+  for (int what = 0; what < 5; ++what) {  // no name can be read
+    Tablet t;
+    Start(true);
+    t.Title(what == 0 ? "" : "SomeBody");
+    if (what == 1) t.Put<std::uint32_t>(t.elements, 0xE0 + 8, 2);
+    if (what == 2) t.Put<std::uint64_t>(t.page, 0xC0, 1);
+    if (what == 3) t.Put<const void*>(t.page, 0x90, nullptr);
+    if (what == 4) g_platform.element = [](const Canvas&, std::uint64_t, std::uint32_t*) -> const void* { return nullptr; };
+    t.Up(kOther), t.Frames(5);
+    EXPECT_FALSE(t.Said("no name")) << "it may still come";
+    t.Frames(20);
+    EXPECT_TRUE(t.shown.empty()) << what;
+    EXPECT_TRUE(t.Said("no name")) << what;
+    if (what != 0) continue;
+    t.Title("SomeBody"), t.Frames(1);
+    EXPECT_EQ(t.shown.size(), 8u) << "late, but there";
   }
   {
     Tablet t;
     t.table = Table();  // option 7's box was not moved
     t.Put<const void*>(t.resource, 0, t.table.data() + kTableHead);
     Start(true);
-    OnTitle(&t, 0x20001, "SomeBody"), t.Up(kOther), t.Frames(20);
+    t.Title("SomeBody"), t.Up(kOther), t.Frames(20);
     EXPECT_TRUE(t.shown.empty());
     EXPECT_TRUE(t.Said("page differs"));
   }

@@ -27,8 +27,6 @@ CanvasRef FindCanvas(std::uint64_t actor);
 CanvasRef FindCanvasIn(void* space, std::uint64_t actor);
 /// Writes at once. Where the canvas was just found.
 void SetCanvasText(const CanvasRef& at, std::uint64_t item, const char* text);
-/// `fn` sees every text the game sets as a canvas's `title`, with the canvas it goes to. Any thread. One.
-void WatchTitles(void (*fn)(void* canvas, std::uint32_t pool, const char* text));
 
 /// From the SetText hook, any thread: the game sets `text`. Keeps the places evr::FollowUiText asked for.
 void SawText(std::uint64_t system, std::uint64_t handle, std::uint64_t item, const char* text);

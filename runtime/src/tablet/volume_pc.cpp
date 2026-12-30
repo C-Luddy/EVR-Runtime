@@ -34,6 +34,10 @@ constexpr std::uint64_t kShowVA = 0x1403810F0;
 constexpr std::uint8_t kShowBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x40, 0x41, 0x8B, 0xD9, 0x48, 0x8D, 0x44, 0x24, 0x38, 0x4D, 0x8B, 0xC8};
 constexpr std::uint64_t kPictureVA = 0x14037D220;
 constexpr std::uint8_t kPictureBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x40, 0x49, 0x8B, 0xD9, 0x48, 0x8D, 0x44, 0x24, 0x38, 0x4D, 0x8B, 0xC8};
+// CCanvasUICS::FindPrimitiveID (system, &number, handle, name, &instance)
+constexpr std::uint64_t kElementVA = 0x1403037C0;
+constexpr std::uint8_t kElementBytes[] = {0x4C, 0x89, 0x4C, 0x24, 0x20, 0x53, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x58,
+                                          0x49, 0x8B, 0xC1, 0x41, 0x8B, 0xD8, 0x45, 0x0F, 0xB7, 0xC8, 0x4C, 0x8B, 0xF9, 0x4C};
 // CR15NetGame::UserName(index)
 constexpr std::uint64_t kNameVA = 0x1401C98C0;
 constexpr std::uint8_t kNameBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x0F, 0xB7, 0xFA};
@@ -41,6 +45,7 @@ constexpr std::uint8_t kNameBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48,
 int (*g_show)(void*, std::uint32_t, std::uint64_t, std::uint32_t) = nullptr;
 int (*g_picture)(void*, std::uint32_t, std::uint64_t, std::uint64_t) = nullptr;
 const char* (*g_name)(void*, std::uint16_t) = nullptr;
+std::uint32_t* (*g_element)(void*, std::uint32_t*, std::uint32_t, std::uint64_t, const void**) = nullptr;
 
 // CR15NetGame: a slot for each user in the game: u16 index, u16 generation.
 constexpr std::size_t kUserSlots = 0x138;
@@ -94,7 +99,6 @@ void Log(const char* line) { evr::Log(evr::LogLevel::Info, "[EVR.VOLUME] %s", li
 void RegisterPc() {
   evr::RegisterResourceTransform(evr::Symbol64("CR15ButtonInteractCR"), kTableLevel, &ServeTable, nullptr, "tablet volume button");
   evr::OnComponentEvent(&OnEvent);
-  evr::WatchUiTitles(&OnTitle);
 }
 
 void InstallPc(bool voices) {
@@ -105,12 +109,18 @@ void InstallPc(bool voices) {
     return;
   }
   if (!Take(kEnableVA, kEnableBytes, &p.enable) || !Take(kDisableVA, kDisableBytes, &p.disable) || !Take(kShowVA, kShowBytes, &g_show) ||
-      !Take(kPictureVA, kPictureBytes, &g_picture) || !Take(kNameVA, kNameBytes, &g_name) || !evr::CanReachUiCanvas())
+      !Take(kPictureVA, kPictureBytes, &g_picture) || !Take(kNameVA, kNameBytes, &g_name) ||
+      !Take(kElementVA, kElementBytes, &g_element) || !evr::CanReachUiCanvas())
     return Log("volume: off: the game's code differs");
   p.canvas = [](void* space, std::uint64_t actor) {
     Canvas c;
     evr::FindUiCanvas(space, actor, &c.system, &c.handle);
     return c;
+  };
+  p.element = [](const Canvas& at, std::uint64_t name, std::uint32_t* number) {
+    const void* in = nullptr;
+    g_element(at.system, number, at.handle, name, &in);
+    return *number != ~0u ? in : nullptr;
   };
   p.show = [](const Canvas& at, std::uint64_t element, bool on) { g_show(at.system, at.handle, element, on ? 1 : 0); };
   p.picture = [](const Canvas& at, std::uint64_t element, std::uint64_t sprite) { g_picture(at.system, at.handle, element, sprite); };

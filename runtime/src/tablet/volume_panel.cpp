@@ -1,10 +1,12 @@
 #include "tablet/volume_panel.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <string_view>
 
 #include "evr/events.h"
 #include "evr/symbol.h"
@@ -23,6 +25,7 @@ constexpr std::size_t kResourceRows = 0x00, kResourceCount = 0x30;
 constexpr std::uint16_t kByScript = 0x1;  // why a box is off: the page's script
 constexpr std::size_t kNetGame = 0xB8;    // CR15NetVoipReceiverCS
 
+constexpr std::uint64_t kTitle = evr::Symbol64("title");  // on a player's page: the name
 constexpr std::uint64_t kRelease = evr::Symbol64("delegate_OnRelease");
 constexpr std::uint64_t kSprite[2] = {0x233f428d38db6487ULL, evr::Symbol64("unmute")};  // a small and a big loudspeaker
 constexpr const char* kLabel[2] = {"VOLUME -", "VOLUME +"};
@@ -40,23 +43,38 @@ T At(const void* base, std::size_t offset) {
   return v;
 }
 
-struct Title {
-  void* system = nullptr;
-  std::uint32_t handle = 0;
-  std::uint64_t player = 0, turn = 0;
-};
-
 std::mutex g_mutex;  // never held in a call to the game
 Levels g_levels;
 Page g_page;
 void* g_owner = nullptr;  // the button system whose page `g_page` is
-Title g_titles[16];
-std::uint64_t g_turn = 0;
+std::uint64_t g_nameless = 0;  // since when a player's page is up without a name, ms
 std::atomic<bool> g_on{false};
 std::atomic<unsigned> g_said{0};
 
 void Say(unsigned bit, const char* line) {  // once
   if ((g_said.fetch_or(1u << bit) & 1u << bit) == 0 && g_platform.log != nullptr) g_platform.log(line);
+}
+
+/// The text an element shows now, read as CUICanvasInstance::SetText finds the place it writes to. "": none.
+std::string_view TextOf(const Canvas& at, std::uint64_t name) {
+  constexpr std::size_t kElements = 0x90, kElementCount = 0xC0, kStrings = 0x268;                     // CUICanvasInstance
+  constexpr std::size_t kElement = 0xE0, kType = 0x08, kString = 0x90, kCapacity = 0x94, kChars = 0x38;  // an element; CStringTable
+  constexpr std::uint32_t kText = 1;
+  std::uint32_t number = ~0u;
+  const void* const canvas = g_platform.element(at, name, &number);
+  if (canvas == nullptr || number >= At<std::uint64_t>(canvas, kElementCount)) return {};
+  const char* const elements = At<const char*>(canvas, kElements);
+  if (elements == nullptr) return {};
+  const char* const element = elements + number * kElement;
+  if (At<std::uint32_t>(element, kType) != kText) return {};
+  const char* const places = At<const char*>(canvas, kStrings);
+  const char* const chars = At<const char*>(canvas, kStrings + kChars);
+  if (places == nullptr || chars == nullptr) return {};
+  const char* const text = chars + At<std::uint32_t>(places, std::size_t{At<std::uint32_t>(element, kString)} * 4);
+  const std::size_t most = std::min<std::size_t>(At<std::uint32_t>(element, kCapacity), 128);
+  std::size_t n = 0;
+  while (n < most && text[n] != 0) ++n;
+  return {text, n};
 }
 
 struct Found {
@@ -128,8 +146,11 @@ void UpdatePage(void* buttons) {
     at = g_platform.canvas(At<void*>(buttons, kSpace), kPageActor);
     if (at.system == nullptr) return Say(3, "volume: off: the tablet's player page has no canvas");
   }
+  const std::uint64_t player = at.system != nullptr ? KeyOf(TextOf(at, kTitle)) : 0;
+  const std::uint64_t now = g_platform.now();
   Todo todo;
   int percent = kStock;
+  bool nameless = false;
   {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_owner != buttons) {
@@ -137,12 +158,14 @@ void UpdatePage(void* buttons) {
       g_owner = buttons;
       g_page = {};
     }
-    std::uint64_t player = 0;
-    for (const Title& t : g_titles)
-      if (at.system != nullptr && t.system == at.system && t.handle == at.handle) player = t.player;
     percent = g_levels.Of(player);
-    todo = g_page.Step(f.boxes, player, percent, g_platform.now());
+    todo = g_page.Step(f.boxes, player, percent, now);
+    if (at.system == nullptr || player != 0) g_nameless = 0;
+    else if (g_nameless == 0) g_nameless = now;
+    nameless = g_nameless != 0 && now - g_nameless > 1000;
   }
+  if (nameless) Say(5, "volume: a player's page has no name on it");
+  if (at.system != nullptr && (f.boxes.live & 1u << kGhostAll) != 0) Say(6, "volume: your own page: no volume there");
   if (todo.leave) {
     Hide(at);
     for (unsigned o : {kDown, kUp}) g_platform.disable(buttons, f.handle[o], kByScript);
@@ -211,21 +234,6 @@ void OnUpdate(void* buttons) {
   g_platform.update(buttons);
 }
 
-void OnTitle(void* system, std::uint32_t handle, const char* text) {
-  if (!g_on.load(std::memory_order_acquire) || text == nullptr) return;
-  const std::uint64_t player = KeyOf(text);
-  std::lock_guard<std::mutex> lock(g_mutex);
-  Title* place = g_titles;
-  for (Title& t : g_titles) {
-    if (t.system == system && t.handle == handle) {
-      place = &t;
-      break;
-    }
-    if (t.turn < place->turn) place = &t;
-  }
-  *place = {system, handle, player, ++g_turn};
-}
-
 void OnEvent(std::uint64_t, std::uint64_t event) {
   if (!g_on.load(std::memory_order_acquire)) return;
   const auto* const e = reinterpret_cast<const char*>(event);
@@ -259,7 +267,7 @@ void ResetForTest() {
   g_levels = {};
   g_page = {};
   g_owner = nullptr;
-  for (Title& t : g_titles) t = {};
+  g_nameless = 0;
   g_platform = {};
 }
 

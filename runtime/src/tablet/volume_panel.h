@@ -19,6 +19,8 @@ struct Platform {
   void (*enable)(void* buttons, std::uint32_t handle, std::uint32_t why) = nullptr;
   void (*disable)(void* buttons, std::uint32_t handle, std::uint32_t why) = nullptr;
   Canvas (*canvas)(void* space, std::uint64_t actor) = nullptr;
+  // An element of the canvas by name: the CUICanvasInstance it is in and its number there. Null: none.
+  const void* (*element)(const Canvas& at, std::uint64_t name, std::uint32_t* number) = nullptr;
   void (*show)(const Canvas& at, std::uint64_t element, bool on) = nullptr;
   void (*text)(const Canvas& at, std::uint64_t element, const char* text) = nullptr;
   void (*picture)(const Canvas& at, std::uint64_t element, std::uint64_t sprite) = nullptr;
@@ -37,7 +39,6 @@ bool Start(bool voices);
 
 /// Hooks. Any thread.
 void OnUpdate(void* buttons);                                                      // calls the game's
-void OnTitle(void* system, std::uint32_t handle, const char* text);                // a canvas's `title` is set
 void OnEvent(std::uint64_t space, std::uint64_t event);                            // evr/events.h
 /// Serves the level's button table with option 7's box in its place (evr/resources.h).
 bool ServeTable(const void* original, std::uint64_t size, const void** out, std::uint64_t* outSize, void* user);

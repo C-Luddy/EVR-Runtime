@@ -54,9 +54,6 @@ int BlankFollowedUiText();
 /// Dev aid: logs the first `limit` distinct (item, text) pairs the game itself sets ([EVR.TEXT] game sets ...).
 void ProbeUiText(int limit);
 
-/// PC: `fn` sees every text the game sets as a canvas's `title`, with the canvas component it goes to (`system`, `handle`).
-/// Any thread. One; register at runtime start.
-void WatchUiTitles(void (*fn)(void* system, std::uint32_t handle, const char* text));
 /// PC: whether the two below work.
 bool CanReachUiCanvas();
 /// PC: the canvas component of `actor` in `space`; *system null: none. Where the game itself uses its canvases (the game
