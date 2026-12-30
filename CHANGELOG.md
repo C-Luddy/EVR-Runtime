@@ -3,6 +3,12 @@
 Every release of EVR-Runtime, newest first. "Beta" is the DevTest channel, "stable" is Main. The current stable release is
 1.0.1: everything above it is new for stable players.
 
+## 1.0.11 beta (2026-12-30)
+
+**Fixes (PC and Quest)**
+- The crash when a party member leaves a match or a lobby. For a moment the game still looked for the leader's lobby after
+  its own was gone. Seen in a Quest player's log; not yet tested on a headset.
+
 ## 1.0.10 beta (2026-12-29)
 
 **Fixes (Quest)**
