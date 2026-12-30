@@ -3,6 +3,20 @@
 Every release of EVR-Runtime, newest first. "Beta" is the DevTest channel, "stable" is Main. The current stable release is
 1.0.1: everything above it is new for stable players.
 
+## 1.0.12 beta (not released yet)
+
+**New**
+- PC and Quest: a MOD tab on the tablet, for moderators only: who is in the lobby, INFO, kick, server mute and suspend. It shows once
+  the website's server answers it. Seen in VR on PC with invented players; not yet tried in a real lobby or on a headset (Quest).
+
+**Fixes (PC and Quest)**
+- Parties: when the leader's match is full, a member waits for the leader's next lobby instead of asking for the full one again and
+  again. Not yet tried in a real party.
+
+**Fixes (Quest)**
+- More FPS when it is slow, with the same picture: a slow frame no longer waits for the display on top of its own work, and each
+  draw costs a little less. On a Quest 3 the lobby went from about 62 to 75 FPS (two different walks). Echo Arena is as it was.
+
 ## 1.0.11 beta (2026-12-30)
 
 **New**
