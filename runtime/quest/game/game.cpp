@@ -369,6 +369,7 @@ Ret DTcpRaise(EVR_ARGS) {
                  static_cast<ull>(a4));
     if (a1 == evr_party::kLoginSuccess) evr::quest::login::OnLoginSuccess();
     if (evr::quest::party::OnTcpRaise(a0, a1, a2, a3, a4)) return Ret{0, 0};  // lane Y1: eats only in party stage B
+    a3 = evr::quest::party::ForTheGame(a1, a3, a4);
     return Orig(kTcpRaise, EVR_PASS);
 }
 

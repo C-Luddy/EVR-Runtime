@@ -76,6 +76,7 @@ add_executable(evr_tests
   tests/party/test_party_download.cpp
   tests/party/test_party_rules.cpp
   tests/party/test_login_line.cpp
+  tests/party/test_full_lobby.cpp
   tests/party/test_party_invite.cpp
   tests/party/test_friend_requests.cpp
   tests/party/test_party_share.cpp
