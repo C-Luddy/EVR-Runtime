@@ -122,7 +122,7 @@ target_sources(evr-runtime PRIVATE features/combat/combat_quest.cpp features/map
 target_sources(evr-runtime PRIVATE features/profiler/profiler_quest.cpp features/profiler/draw_census.cpp features/pipelines/pipelines_quest.cpp
     features/sharpmenu/sharpmenu_quest.cpp features/nullbuffers/nullbuffers_quest.cpp
     features/gameheap/gameheap_quest.cpp
-    features/fullview/fullview_quest.cpp features/drawset/drawset_quest.cpp features/vkheap/vkheap_quest.cpp features/settingspage/settingspage_quest.cpp
+    features/fullview/fullview_quest.cpp features/drawset/drawset_quest.cpp features/leandraw/leandraw_quest.cpp features/framewait/framewait_quest.cpp features/vkheap/vkheap_quest.cpp features/settingspage/settingspage_quest.cpp
     features/quit/quit_quest.cpp features/effects/effects_quest.cpp features/gunvent/gunvent_quest.cpp features/voice/voice_quest.cpp ../src/voice/receiver.cpp
     features/tablet/volume_quest.cpp ../src/tablet/volume_panel.cpp ../src/tablet/volume_page.cpp features/arena/arena_quest.cpp
     features/foveation/foveation_quest.cpp
