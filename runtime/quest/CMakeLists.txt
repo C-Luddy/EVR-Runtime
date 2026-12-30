@@ -81,6 +81,18 @@ set_property(SOURCE features/cdn/cdn_sight_data.S PROPERTY INCLUDE_DIRECTORIES $
 target_include_directories(evr_quest_cdn_store PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../include
     ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 target_link_libraries(evr_quest_cdn_store PUBLIC evr_quest_core evr_quest_platform evr_quest_zstd nlohmann_json::nlohmann_json z)
+# A map's own scripts (features/mapscripts): EchoConstruct's script host, compiled here. Its checker is Rust and comes with
+# libevr_http_quest.a. Multiply and add stay two steps, as on PC.
+set(ECHOCONSTRUCT_LOADER ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/echoconstruct/loader)
+file(GLOB SCRIPT_HOST_SRC CONFIGURE_DEPENDS ${ECHOCONSTRUCT_LOADER}/script-host/*.cpp)
+add_library(evr_quest_script_host STATIC ${SCRIPT_HOST_SRC})
+target_compile_features(evr_quest_script_host PUBLIC cxx_std_20)
+target_compile_options(evr_quest_script_host PRIVATE -ffp-contract=off)
+target_include_directories(evr_quest_script_host PUBLIC ${ECHOCONSTRUCT_LOADER})
+target_link_libraries(evr_quest_script_host PUBLIC evr_quest_platform)
+# In the runtime itself, not in a static library: --exclude-libs would hide setup_bindings from the game.
+target_sources(evr-runtime PRIVATE features/mapscripts/mapscripts_quest.cpp)
+target_link_libraries(evr-runtime PRIVATE evr_quest_script_host)
 target_sources(evr-runtime PRIVATE features/cdn/cdn_install.cpp features/cdn/cdn_observers.cpp features/cdn/cdn_packs_quest.cpp
     features/cdn/cdn_terminal_quest.cpp)
 target_include_directories(evr-runtime PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src ${evrq_zstd_SOURCE_DIR}/lib)
@@ -146,7 +158,7 @@ if(EVR_QUEST_HTTP_KEY)
 endif()
 target_compile_options(evr-runtime PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(evr-runtime PRIVATE -Wl,--no-undefined -Wl,-z,relro -Wl,-z,now -Wl,--gc-sections
-    -Wl,--exclude-libs,ALL)  # the static libraries' symbols stay inside: EvrRuntimeStart is the one export
+    -Wl,--exclude-libs,ALL)  # the static libraries' symbols stay inside: EvrRuntimeStart and setup_bindings are the exports
 
 option(EVR_QUEST_TESTS "Build the test programs" ON)
 if(EVR_QUEST_TESTS)
@@ -180,8 +192,8 @@ if(EVR_QUEST_TESTS)
     add_executable(identity_test tests/identity_test.cpp)
     target_link_libraries(identity_test PRIVATE ${CMAKE_DL_LIBS})
     # Event write-back, build list, scripts from outside the APK; runs on a device or emulator.
-    add_executable(kit_test tests/kit_test.cpp features/scripts/scripts_quest.cpp)
-    target_link_libraries(kit_test PRIVATE evr_quest_core ${CMAKE_DL_LIBS})
+    add_executable(kit_test tests/kit_test.cpp features/scripts/scripts_quest.cpp features/mapscripts/mapscripts_quest.cpp)
+    target_link_libraries(kit_test PRIVATE evr_quest_core evr_quest_script_host ${CMAKE_DL_LIBS})
     add_library(kit_script SHARED tests/kit_script.cpp)
     set_target_properties(kit_script PROPERTIES PREFIX "" OUTPUT_NAME "lib0123456789abcdef")
     add_subdirectory(features/cdn/tests)

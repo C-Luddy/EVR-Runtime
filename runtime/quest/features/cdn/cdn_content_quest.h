@@ -36,6 +36,7 @@ inline constexpr const char* kChristmasId = "xmas";
 struct InUse {
     std::map<std::string, std::string> data;  // "manifests/<hash>" and "packages/<hash>_<n>" -> the file to open instead
     std::map<std::string, std::string> side;  // "decals.bin", "season.xmas" (below afk/) -> file
+    std::map<std::string, std::string> programs;  // "<16 hex>" of a map's own script -> its program (features/mapscripts)
     std::vector<UsedPack> packs;
     Christmas christmas;
     std::vector<std::uint64_t> names;         // new texture names the merged manifest lists

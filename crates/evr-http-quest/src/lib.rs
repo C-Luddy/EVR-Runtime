@@ -17,6 +17,9 @@
 //! - HTTPS always verifies the certificate chain and host name against the compiled-in Mozilla roots. There is no
 //!   switch to turn that off: no code path builds a TLS config without verification. Plain `http://` is allowed.
 
+/// Its C functions (client_script.h) go into this static library.
+pub extern crate script_check;
+
 use std::ffi::{c_char, CStr, CString};
 use std::io::Read;
 use std::sync::OnceLock;

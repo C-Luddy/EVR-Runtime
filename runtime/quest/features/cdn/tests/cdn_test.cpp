@@ -1035,6 +1035,7 @@ int RealPacks(const std::string& url, const std::string& dir, const std::string&
 }  // namespace
 
 int main(int argc, char** argv) {
+    evr_cdn::g_reviewedLibrary = [](const std::string&) { return true; };  // the stand-in's scripts are made up
     if (argc == 5 && std::strcmp(argv[1], "--packs") == 0) return RealPacks(argv[2], argv[3], argv[4]);
     if (argc == 2 && std::strcmp(argv[1], "--symbols") == 0) {
         std::printf("%016llx %016llx", static_cast<unsigned long long>(evr_cdn::kCosmeticItemType),

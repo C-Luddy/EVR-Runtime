@@ -3,6 +3,9 @@
 Makes `content-combat.zip`, `content-xmas.zip`, `posters.zip`, `posters-xmas.zip` and `cosmetics.zip` for Quest. Everything they read and write
 is made from the game's files: it never goes to git, GitHub or a release.
 
+**A pack with new `.so` files needs a release first**: `python -I pack_libraries.py <the packs>` writes `keys/pack_libraries.inc`;
+a loader without the new lines leaves the pack out (docs/MAP-SCRIPTS.md).
+
     python -I prepare.py        --work <empty folder> --base _data.zip --addon <add-on zip> --orig <store apk> --working <combat apk>   # 5 GB
     python -I combat_libs.py    --work <work> --working <combat apk> --sources <echoquest-combat> --ndk <NDK r27c>
     python -I combat_sound.py   --work <work> --line runtime/combatpack/circuit_breaker.wav

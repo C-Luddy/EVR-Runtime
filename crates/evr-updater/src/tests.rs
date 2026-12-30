@@ -436,7 +436,7 @@ fn pack(root: &Path, id: char, files: &[(&str, &[u8])]) -> (String, String) {
 
 fn use_packs(root: &Path, list: serde_json::Value) -> Vec<loose::Pack> {
     fs::write(root.join("cdn/cdn.json"), serde_json::to_vec(&serde_json::json!({"in_use": list, "x": 1})).unwrap()).unwrap();
-    loose::packs_in_use(root, &mut Vec::new())
+    loose::packs_with(root, &mut Vec::new(), &|_| true)
 }
 
 #[test]
@@ -501,6 +501,23 @@ fn private_copies_are_written_once_repaired_and_pruned() {
     fs::create_dir_all(d.path().join("libs/other")).unwrap();
     assert_eq!(loose::prune_private(d.path(), &[loose::sha256_hex(b"two")].into()), 1);
     assert!(!a.exists() && b.exists() && d.path().join("libs/other").exists());
+}
+
+#[test]
+fn a_pack_with_an_unknown_library_is_not_used() {
+    let d = tempfile::tempdir().unwrap();
+    let (known, _) = pack(d.path(), 'a', &[("lib/arm64-v8a/liba.so", b"known")]);
+    let (mixed, _) = pack(d.path(), 'b', &[("lib/arm64-v8a/liba.so", b"known"), ("lib/arm64-v8a/libb.so", b"new"), ("data/x", b"x")]);
+    let (data, _) = pack(d.path(), 'c', &[("data/x", b"x")]);
+    let list = serde_json::json!([known, mixed, {"sha256": mixed, "only": ["liba.so"]}, data]);
+    use_packs(d.path(), list);
+    let names = |packs: Vec<loose::Pack>| packs.into_iter().map(|p| p.sha256).collect::<Vec<_>>();
+    let reviewed = loose::sha256_hex(b"known");
+    let mut notes = Vec::new();
+    assert_eq!(names(loose::packs_with(d.path(), &mut notes, &|s| s == reviewed)), [known, data.clone()]);
+    assert!(notes.iter().all(|n| n.contains("libb.so")) && notes.len() == 2, "{notes:?}");
+    // The built-in list knows none of these.
+    assert_eq!(names(loose::packs_in_use(d.path(), &mut Vec::new())), [data]);
 }
 
 #[test]

@@ -236,6 +236,7 @@ jobs:
           mkdir -p "pkg/plugins/versions/$ver/LICENSES"
           cp LICENSE "pkg/plugins/versions/$ver/LICENSES/EVR-Runtime.txt"
           cp NOTICE "pkg/plugins/versions/$ver/LICENSES/EVR-Runtime-NOTICE.txt"
+          cp NOTICE upload/NOTICE.txt   # beside the loose files, which hold third-party code too
           printf '{"installed":"%s","skipped":null,"pending":null,"last_good":null,"boot_fails":0,"bad":[],"ok":[]}\n' "$ver" \
             > pkg/plugins/state.json
           (cd pkg && 7z a -tzip -mx=7 ../upload/evr-runtime-pc.zip . >/dev/null)

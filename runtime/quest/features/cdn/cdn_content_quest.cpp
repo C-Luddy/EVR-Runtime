@@ -16,6 +16,8 @@
 #include "features/maps/lobby_swap.h"
 #include "platform/platform.h"
 
+#include "features/mapscripts/mapscripts_quest.h"
+
 namespace evr::quest::cdn {
 namespace {
 
@@ -169,9 +171,11 @@ bool CheckContent(const Pack& p, int month, int day, evr_cdn::Content* out, std:
     if (!evr_cdn::ParseContent(evr::ReadFile(p.dir + "/" + evr_cdn::kContentIndex), &c, why) || c.id != p.content)
         return *why = "pack.json: " + *why, false;
     if (!evr_cdn::InSeason(c.season, month, day)) return *why = "out of season", false;
+    std::uint64_t memory = mapscripts::kPackMemory;
     for (const auto& [name, f] : c.files) {
         std::uint64_t size = 0;
         if (!IsFile(p.dir + "/" + name, &size) || size != f.size) return *why = name + " is missing or not whole", false;
+        if (evr_cdn::IsProgramMember(name) && !mapscripts::Check(p.dir + "/" + name, &memory, why)) return *why = name + ": " + *why, false;
     }
     *out = std::move(c);
     return true;
@@ -223,6 +227,7 @@ bool AddContent(const Pack& p, const evr_cdn::Content& c, const std::set<std::st
     for (auto& [hash, l] : next) base->Put(hash, std::move(l));
     for (auto& [key, file] : whole) u->data[key] = file;
     for (const auto& [name, f] : c.files) {
+        if (evr_cdn::IsProgramMember(name)) u->programs[name.substr(8, 16)] = p.dir + "/" + name;
         if (name.rfind("afk/", 0) != 0) continue;
         if (name != std::string("afk/season.") + kChristmasId) {
             u->side[name.substr(4)] = p.dir + "/" + name;
