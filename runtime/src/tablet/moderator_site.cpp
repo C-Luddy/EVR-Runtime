@@ -300,7 +300,8 @@ bool Site::Fetch(const std::string& guild) {
             for (const json& one : records) {
               if (!one.is_object() || (voids.is_object() && voids.find(Text(one, "id")) != voids.end())) continue;
               Record k{Text(one, "suspension_notice"), ParseTime(Text(one, "created_at")), ParseTime(Text(one, "suspension_expiry"))};
-              if (k.at != 0 && k.until != 0) mine.push_back(std::move(k));
+              // The website's Edit window takes a suspension back by an end in 1970, without an entry in "voids".
+              if (k.at != 0 && k.until > k.at) mine.push_back(std::move(k));
             }
           std::stable_sort(mine.begin(), mine.end(), [](const Record& a, const Record& b) { return a.at > b.at; });
           if (!mine.empty()) all[Text(j, "user_id")] = std::move(mine);

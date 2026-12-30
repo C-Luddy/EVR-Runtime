@@ -293,7 +293,8 @@ json Rec(const char* id, const char* why, const char* at, const char* until) { r
 TEST(ModeratorSite, History) {
   Atlas a;
   a.journals = {{{"user_id", "ann"},
-                 {"records", {{"g", {Rec("1", "old", "2026-12-01T10:00:00.5Z", "2026-12-01T10:00:01.5Z"), Rec("2", "now", "2026-12-30T11:00:00Z", "2026-12-31T11:00:00+01:00"), Rec("3", "voided", "2026-12-30T11:30:00Z", "2027-12-30T11:00:00Z"), Rec("4", "a note", "2026-12-30T11:30:00Z", "0001-01-01T00:00:00Z")}}, {"other", {Rec("5", "elsewhere", "2026-12-30T11:50:00Z", "2027-12-30T11:00:00Z")}}}},
+                 {"records", {{"g", {Rec("1", "old", "2026-12-01T10:00:00.5Z", "2026-12-01T10:00:01.5Z"), Rec("2", "now", "2026-12-30T11:00:00Z", "2026-12-31T11:00:00+01:00"), Rec("3", "voided", "2026-12-30T11:30:00Z", "2027-12-30T11:00:00Z"), Rec("4", "a note", "2026-12-30T11:30:00Z", "0001-01-01T00:00:00Z"),
+                                      Rec("6", "voided in the website's Edit window", "2026-12-30T11:40:00Z", "1970-01-01T00:00:01Z")}}, {"other", {Rec("5", "elsewhere", "2026-12-30T11:50:00Z", "2027-12-30T11:00:00Z")}}}},
                  {"voids", {{"g", {{"3", {{"record_id", "3"}}}}}}}},
                 {{"user_id", "bob"}, {"records", nullptr}, {"voids", nullptr}}};
   Lobby l = a.List();
