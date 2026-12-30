@@ -67,6 +67,8 @@ t effects $F/effects/tests/test_effects.cpp $F/effects/effects_quest.cpp runtime
 t gunvent $F/gunvent/tests/test_gunvent.cpp $F/gunvent/gunvent_quest.cpp runtime/quest/hook/import_hook.cpp $HOOK
 t voice runtime/tests/voice/test_voice.cpp runtime/src/voice/receiver.cpp
 t volume runtime/tests/tablet/test_volume.cpp runtime/src/tablet/volume_panel.cpp
+t moderator runtime/tests/tablet/test_moderator.cpp runtime/src/tablet/moderator.cpp runtime/src/tablet/moderator_page.cpp runtime/src/tablet/moderator_panel.cpp runtime/src/tablet/volume_panel.cpp runtime/src/tablet/volume_page.cpp
+t moderator_site runtime/tests/tablet/test_moderator_site.cpp runtime/src/tablet/moderator_site.cpp runtime/src/tablet/moderator.cpp
 t arena $F/arena/tests/test_arena.cpp $F/arena/arena_quest.cpp $LOG
 t foveation $F/foveation/tests/test_foveation.cpp $F/foveation/foveation_quest.cpp runtime/quest/hook/import_hook.cpp $HOOK
 t xr_layers $F/sharpmenu/tests/test_xr_layers.cpp

@@ -346,6 +346,7 @@ bool Start(bool voices) {
 
 void OnUpdate(void* buttons) {
   if (buttons != nullptr && g_on.load(std::memory_order_acquire)) UpdatePage(buttons);
+  if (g_platform.also != nullptr) g_platform.also(buttons);
   g_platform.update(buttons);
 }
 

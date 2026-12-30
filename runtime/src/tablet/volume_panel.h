@@ -25,6 +25,7 @@ struct Platform {
   void (*text)(const Canvas& at, std::uint64_t element, const char* text) = nullptr;
   std::uint64_t (*now)() = nullptr;                                                // ms
   const char* (*userName)(void* netGame, std::uint32_t user) = nullptr;            // null: no such player
+  void (*also)(void* buttons) = nullptr;                                           // another tab of ours, at each update
   bool (*otherMod)() = nullptr;  // another mod has its own volume on this page: ours stays away
   std::string (*read)() = nullptr;
   void (*save)(const std::string& text) = nullptr;  // any thread, does not wait
