@@ -186,7 +186,7 @@ struct Layout {
     who = Text({130, 124, 893, 196}, 54, kText, 24, 0.5f);
     ask = Text({130, 196, 893, 246}, 36, kText, 39, 0.5f);
     detail = Text({130, 246, 893, 284}, 26, kOrange, 55, 0.5f);
-    foot = Text({146, 598, 430, 634}, 22, kSoft, 15);
+    foot = Text({146, 598, 430, 634}, 22, kSoft, 24);
     for (unsigned i = 0; i < kActions; ++i) pictures[i] = Picture({447, 300, 577, 430}, kPictures[i], kWhite);
     no = Round(144, 292, kOrange, kCross, "NO", kGlow, kGlowFrame);
     yes = Round(708, 292, kTeal, kCheck, "YES", kGlow, kGlowFrame);
@@ -256,7 +256,7 @@ Drawn Draw(const View& v) {
     say(l.ask, v.ask);
     say(l.detail, v.detail);
     say(l.foot, v.foot);
-    show(l.pictures[static_cast<unsigned>(v.action)]);
+    show(l.pictures[static_cast<unsigned>(v.action == Action::kUnmute ? Action::kMute : v.action)]);
     if (v.no) push(l.no), live(Button::kNo);
     if (v.yes) push(v.screen == Screen::kSure ? l.sure : v.screen == Screen::kDone ? l.ok : l.yes), live(Button::kYes, 0, v.screen == Screen::kSure);
     return d;

@@ -32,7 +32,8 @@ json Room(const std::string& match, std::vector<json> players) {
           {"guild", "Guild"},
           {"players", players},
           {"reasons", {{{"key", "trolling"}, {"label", "TROLLING"}}, {{"key", "exploits"}, {"label", "EXPLOITS"}}}},
-          {"durations", {{{"key", "1h"}, {"label", "1 HOUR"}}, {{"key", "7d"}, {"label", "7 DAYS"}}}}};
+          {"durations", {{{"key", "1h"}, {"label", "1 HOUR"}}, {{"key", "7d"}, {"label", "7 DAYS"}}}},
+          {"mute_durations", {{{"key", "1h"}, {"label", "1 HOUR"}}, {{"key", "7d"}, {"label", "7 DAYS"}}, {{"key", "30d"}, {"label", "30 DAYS"}}}}};
 }
 
 /// The tab with an Atlas behind it that answers at once, or not at all.
@@ -65,7 +66,7 @@ struct Play {
     for (const json& p : room["players"])
       if (p["user_id"] == r["user_id"]) name = p["name"];
     json out{{"token", "t"}, {"user_id", r["user_id"]}, {"name", name}, {"action", r["action"]}, {"seconds", 60}};
-    if (r["action"] == "suspend") out["reason"] = "Trolling.", out["duration"] = r["duration"] == "7d" ? "7 DAYS" : "1 HOUR";
+    if (r["action"] == "mute" || r["action"] == "suspend") out["reason"] = "Trolling.", out["duration"] = r["duration"] == "30d" ? "30 DAYS" : r["duration"] == "7d" ? "7 DAYS" : "1 HOUR";
     return out;
   }
   void Press(Button b, unsigned i = 0, std::uint64_t after = 2000) {
@@ -85,6 +86,7 @@ struct Play {
     Press(Button::kCard, card);
     Press(Button::kAction, static_cast<unsigned>(a));
     if (a == Action::kSuspend) Press(Button::kChoice, 0), Press(Button::kChoice, 1);
+    if (a == Action::kMute) Press(Button::kChoice, 2);
     return *this;
   }
   std::size_t Sent(const char* rpc) const {
@@ -181,6 +183,62 @@ TEST(ModeratorTab, SuspendSendsKeysOnly) {
   EXPECT_EQ(p.Look().screen, Screen::kPlayer);
   p.Press(Button::kYes);
   EXPECT_EQ(p.Sent("moderator/confirm"), 0u);
+}
+
+TEST(ModeratorTab, AMuteHasATimeAndNoReason) {
+  Play p;
+  p.Open();
+  p.Press(Button::kCard, 0);
+  p.Press(Button::kAction, static_cast<unsigned>(Action::kMute));
+  EXPECT_EQ(p.Look().screen, Screen::kDuration);
+  EXPECT_EQ(p.Look().choices.size(), 3u) << "its own times";
+  p.Press(Button::kBack);
+  EXPECT_EQ(p.Look().screen, Screen::kPlayer);
+  p.Press(Button::kAction, static_cast<unsigned>(Action::kMute));
+  p.Press(Button::kChoice, 2);
+  EXPECT_EQ(p.Look().ask, "MUTE FOR 30 DAYS?");
+  p.Press(Button::kYes);
+  ASSERT_EQ(p.asked.size(), 1u);
+  EXPECT_EQ(json::parse(p.asked[0].json), (json{{"match_id", "m1"}, {"user_id", "1"}, {"action", "mute"}, {"duration", "30d"}}));
+  p.Run(2000);
+  EXPECT_EQ(p.Look().ask, "REALLY MUTE FOR 30 DAYS?");
+  p.Press(Button::kYes);
+  EXPECT_EQ(p.Look().ask, "IS MUTED");
+  EXPECT_EQ(p.Look().detail, "FOR 30 DAYS");
+}
+
+TEST(ModeratorTab, WhoIsMutedCanBeUnmuted) {
+  Play p;
+  p.Open();
+  p.Press(Button::kCard, 1);
+  p.room["players"][1]["muted_until"] = kNow + 600;
+  p.Run(6000);
+  p.Press(Button::kAction, 1, 100);
+  EXPECT_EQ(p.Look().screen, Screen::kPlayer) << "it was MUTE a moment ago";
+  p.Press(Button::kAction, 1);
+  EXPECT_EQ(p.Look().ask, "UNMUTE?");
+  p.Press(Button::kYes);
+  ASSERT_EQ(p.asked.size(), 1u);
+  EXPECT_EQ(json::parse(p.asked[0].json), (json{{"match_id", "m1"}, {"user_id", "2"}, {"action", "unmute"}}));
+  p.Run(2000);
+  EXPECT_EQ(p.Look().ask, "REALLY UNMUTE?");
+  p.Press(Button::kYes);
+  EXPECT_EQ(p.Sent("moderator/confirm"), 1u);
+  EXPECT_EQ(p.Look().ask, "IS NOT MUTED ANY MORE");
+}
+
+TEST(ModeratorTab, StaffAreMarkedButNotSpared) {
+  Play p;
+  p.room["players"][0]["staff"] = true;
+  p.Ask(0, Action::kKick);
+  EXPECT_EQ(p.Look().foot, "STEP 1 OF 2: STAFF");
+  p.Press(Button::kYes);
+  p.Run(2000);
+  EXPECT_EQ(p.Look().foot, "STEP 2 OF 2: STAFF");
+  p.Press(Button::kYes);
+  EXPECT_EQ(p.Look().ask, "WAS KICKED");
+  p.Press(Button::kYes);
+  EXPECT_EQ(p.Look().cards[0].line, "STAFF");
 }
 
 TEST(ModeratorTab, AtlasMustSayWhatWasAsked) {
@@ -315,7 +373,7 @@ TEST(ModeratorTab, WhatWasSentIsTold) {
   EXPECT_NE(r.Look().detail.find("IT MAY HAVE WORKED"), std::string::npos) << "never a plain no when we do not know";
 }
 
-TEST(ModeratorTab, NotOnYourselfNorStaffNorTwice) {
+TEST(ModeratorTab, NotOnYourselfNorTwice) {
   Play p;
   json me = Person("1", "Me"), staff = Person("2", "Staff"), muted = Person("3", "Muted"), away = Person("4", "Out");
   me["self"] = true, staff["staff"] = true, muted["muted_until"] = kNow + 600, away["suspended_until"] = kNow + 600;
@@ -326,13 +384,14 @@ TEST(ModeratorTab, NotOnYourselfNorStaffNorTwice) {
     p.Press(Button::kCard, i);
     const View v = p.Look();
     for (const auto& d : v.deeds) can[v.title] += d.can ? '1' : '0';
-    if (v.title == "Me" || v.title == "Staff") {
+    if (v.title == "Muted") EXPECT_EQ(v.deeds[1].label, "UNMUTE");
+    if (v.title == "Me") {
       for (unsigned a = 0; a < kActions; ++a) p.Press(Button::kAction, a);
       EXPECT_EQ(p.Look().screen, Screen::kPlayer);
     }
     p.Press(Button::kBack);
   }
-  EXPECT_EQ(can, (std::map<std::string, std::string>{{"Me", "000"}, {"Staff", "000"}, {"Muted", "101"}, {"Out", "110"}}));
+  EXPECT_EQ(can, (std::map<std::string, std::string>{{"Me", "000"}, {"Staff", "111"}, {"Muted", "111"}, {"Out", "110"}}));
   EXPECT_TRUE(p.asked.empty());
 }
 

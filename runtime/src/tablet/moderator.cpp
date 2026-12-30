@@ -35,7 +35,7 @@ std::vector<Choice> Choices(const json& j, const char* key, std::size_t most) {
   return out;
 }
 
-const char* Key(Action a) { return a == Action::kKick ? "kick" : a == Action::kMute ? "mute" : "suspend"; }
+const char* Key(Action a) { return a == Action::kKick ? "kick" : a == Action::kMute ? "mute" : a == Action::kUnmute ? "unmute" : "suspend"; }
 
 int TeamOf(const std::string& team) { return team == "blue" ? 1 : team == "orange" ? 2 : 0; }
 
@@ -48,12 +48,13 @@ std::string Count(int n, const char* one) { return std::to_string(n) + " " + one
 
 /// What Atlas refused, for the page.
 const char* Words(const Reply& r) {
-  static constexpr std::array<std::array<const char*, 2>, 10> kWords{{
+  static constexpr std::array<std::array<const char*, 2>, 11> kWords{{
       {"not_a_moderator", "YOU ARE NOT A MODERATOR HERE"},
       {"match_changed", "YOU ARE IN ANOTHER LOBBY NOW"},
       {"player_left", "THE PLAYER LEFT"},
       {"self", "THAT IS YOU"},
-      {"staff", "STAFF: USE DISCORD FOR THIS"},
+      {"too_long", "TOO LONG FOR YOUR ROLE"},
+      {"not_muted", "NOT MUTED ANY MORE"},
       {"already_muted", "ALREADY MUTED"},
       {"already_suspended", "ALREADY SUSPENDED"},
       {"expired", "TOO LATE. TRY AGAIN"},
@@ -99,6 +100,7 @@ bool ParseLobby(std::string_view text, Lobby* out) {
     l.guild = Plain(Text(j, "guild"), 32);
     l.reasons = Choices(j, "reasons", kChoices);
     l.durations = Choices(j, "durations", kChoices);
+    l.muteDurations = Choices(j, "mute_durations", kChoices);
     const auto players = j.find("players");
     if (l.match.empty() || (players != j.end() && !players->is_array())) return false;
     if (players != j.end())
@@ -249,7 +251,10 @@ void Tab::Answer(std::uint32_t number, const Reply& r, std::uint64_t ms) {
     }
     refused_ = 0;
     wait_ = kShownMs;
+    const bool muted = chosen_.mutedUntil != 0;
     Show(lobby);
+    // MUTE became UNMUTE, or back: a press on its way was for the other one.
+    if (screen_ == Screen::kPlayer && muted != (chosen_.mutedUntil != 0)) since_ = ms;
     return;
   }
   if (number == ask_) {
@@ -270,8 +275,8 @@ void Tab::Answer(std::uint32_t number, const Reply& r, std::uint64_t ms) {
   } else if (screen_ == Screen::kWait) {
     const json j = json::parse(r.body, nullptr, false);
     if (r.ok && j.is_object() && Yes(j, "done")) {
-      const char* const did = action_ == Action::kKick ? "WAS KICKED" : action_ == Action::kMute ? "IS MUTED" : "IS SUSPENDED";
-      Finish(did, Yes(j, "unsupported") ? "THIS GAME SERVER CANNOT MUTE: FROM THE NEXT LOBBY" : action_ == Action::kKick ? "" : "FOR " + prepared_.duration, ms);
+      const char* const did = action_ == Action::kKick ? "WAS KICKED" : action_ == Action::kMute ? "IS MUTED" : action_ == Action::kUnmute ? "IS NOT MUTED ANY MORE" : "IS SUSPENDED";
+      Finish(did, action_ == Action::kMute && Yes(j, "unsupported") ? "THIS GAME SERVER CANNOT MUTE: FROM THE NEXT LOBBY" : prepared_.duration.empty() ? "" : "FOR " + prepared_.duration, ms);
     } else if (r.status == 0) {
       Finish("NO ANSWER", "IT MAY HAVE WORKED: CHECK DISCORD", ms);
     } else {
@@ -284,7 +289,8 @@ void Tab::Answer(std::uint32_t number, const Reply& r, std::uint64_t ms) {
 /// Atlas's words must be the question we asked.
 bool Tab::Same(const Prepared& p) const {
   if (p.id != chosen_.id || p.name != chosen_.name || p.action != Key(action_)) return false;
-  return action_ != Action::kSuspend || (p.duration == duration_.label && !p.reason.empty());
+  if (action_ == Action::kKick || action_ == Action::kUnmute) return true;
+  return (p.duration == duration_.label && !p.reason.empty());
 }
 
 void Tab::Finish(std::string says, std::string detail, std::uint64_t ms) {
@@ -338,8 +344,9 @@ void Tab::Sort() {
 }
 
 bool Tab::Can(Action a, std::int64_t utc) const {
-  if (chosen_.self || chosen_.staff || chosen_.gone) return false;
-  if (a == Action::kMute) return chosen_.mutedUntil <= utc;
+  if (chosen_.self || chosen_.gone) return false;
+  if (a == Action::kMute) return chosen_.mutedUntil == 0 && !lobby_.muteDurations.empty();
+  if (a == Action::kUnmute) return chosen_.mutedUntil != 0;
   if (a == Action::kSuspend) return chosen_.suspendedUntil <= utc && !lobby_.reasons.empty() && !lobby_.durations.empty();
   return true;
 }
@@ -393,10 +400,10 @@ void Tab::Press(Button what, unsigned index, std::uint64_t ms) {
         return Go(Screen::kInfo, ms);
       }
       // Whether it can be done now is Atlas's to say; the page does not offer what is known not to.
-      if (what != Button::kAction || index >= kActions || !Can(static_cast<Action>(index), 0)) return;
-      action_ = static_cast<Action>(index);
+      if (what != Button::kAction || index >= kActions || !Can(Deed(index), 0)) return;
+      action_ = Deed(index);
       reason_ = {}, duration_ = {};
-      return Go(action_ == Action::kSuspend ? Screen::kReason : Screen::kAsk, ms);
+      return Go(action_ == Action::kSuspend ? Screen::kReason : action_ == Action::kMute ? Screen::kDuration : Screen::kAsk, ms);
     case Screen::kInfo:
       if (what == Button::kBack) ask_ = 0, Go(Screen::kPlayer, ms);
       return;
@@ -406,15 +413,16 @@ void Tab::Press(Button what, unsigned index, std::uint64_t ms) {
       reason_ = lobby_.reasons[index];
       return Go(Screen::kDuration, ms);
     case Screen::kDuration:
-      if (what == Button::kBack) return Go(Screen::kReason, ms);
-      if (what != Button::kChoice || index >= lobby_.durations.size()) return;
-      duration_ = lobby_.durations[index];
+      if (what == Button::kBack) return Go(action_ == Action::kSuspend ? Screen::kReason : Screen::kPlayer, ms);
+      if (what != Button::kChoice || index >= Durations().size()) return;
+      duration_ = Durations()[index];
       return Go(Screen::kAsk, ms);
     case Screen::kAsk: {
       if (what == Button::kNo) return Go(Screen::kPlayer, ms);
       if (what != Button::kYes) return;
       json body{{"match_id", lobby_.match}, {"user_id", chosen_.id}, {"action", Key(action_)}};
-      if (action_ == Action::kSuspend) body["reason"] = reason_.key, body["duration"] = duration_.key;
+      if (action_ == Action::kSuspend) body["reason"] = reason_.key;
+      if (!duration_.key.empty()) body["duration"] = duration_.key;
       ready_ = false;
       prepared_ = {};
       Queue("moderator/prepare", body.dump(), ms, &act_);
@@ -439,12 +447,6 @@ void Tab::Press(Button what, unsigned index, std::uint64_t ms) {
   }
 }
 
-std::string Tab::Ask(bool sure) const {
-  if (action_ == Action::kKick) return sure ? "REALLY KICK?" : "KICK FROM THE LOBBY?";
-  if (action_ == Action::kMute) return sure ? "REALLY MUTE FOR EVERYONE?" : "MUTE FOR EVERYONE?";
-  return sure ? "REALLY SUSPEND?" : "SUSPEND?";
-}
-
 View Tab::Look(std::uint64_t ms, std::int64_t utc) const {
   View v;
   v.tab = TabShown();
@@ -465,12 +467,12 @@ View Tab::Look(std::uint64_t ms, std::int64_t utc) const {
         c.muted = !streamer_ && p.mutedUntil > utc;
         if (p.gone) c.line = "LEFT";
         else if (p.self) c.line = "YOU";
-        else if (p.staff) c.line = "STAFF";
         else if (streamer_) c.line = "";
         else if (p.noHistory) c.line = "HISTORY NOT AVAILABLE";
         else if (p.suspensions > 0) c.line = Count(p.suspensions, "SUSPENSION") + (p.kicks > 0 ? ", " + Count(p.kicks, "KICK") : ""), c.warn = true;
         else if (p.kicks > 0) c.line = Count(p.kicks, "KICK"), c.warn = true;
         else c.line = "NO HISTORY";
+        if (p.staff && !p.gone && !p.self) c.line = c.warn ? "STAFF, " + c.line : "STAFF";
         v.cards.push_back(std::move(c));
       }
       v.previous = page_ > 0;
@@ -492,10 +494,10 @@ View Tab::Look(std::uint64_t ms, std::int64_t utc) const {
       fact("KICKS", p.noHistory ? "?" : std::to_string(p.kicks));
       fact("LAST", p.noHistory ? "?" : p.lastAt > 0 ? Span(utc - p.lastAt) + " AGO" : "NEVER");
       fact("MUTED", p.mutedUntil > utc ? Span(p.mutedUntil - utc) + " LEFT" : "NO");
-      v.note = p.gone ? "THIS PLAYER LEFT" : p.self ? "THIS IS YOU" : p.staff ? "STAFF: USE DISCORD FOR THIS" : streamer_ ? "" : p.lastReason;
+      v.note = p.gone ? "THIS PLAYER LEFT" : p.self ? "THIS IS YOU" : streamer_ ? "" : p.lastReason;
       if (!v.note.empty()) v.noteTitle = v.note == p.lastReason ? "LAST REASON" : "NOTE";
       v.deeds = {{"KICK", "OUT OF THIS LOBBY", Can(Action::kKick, utc)},
-                 {"SERVER MUTE", p.mutedUntil > utc ? "ALREADY MUTED" : "NOBODY HEARS THEM, 30 MIN", Can(Action::kMute, utc)},
+                 p.mutedUntil != 0 ? View::Deed{"UNMUTE", "EVERYONE HEARS THEM AGAIN", Can(Action::kUnmute, utc)} : View::Deed{"SERVER MUTE", "NOBODY HEARS THEM: PICK A TIME", Can(Action::kMute, utc)},
                  {"SUSPEND", p.suspendedUntil > utc ? "ALREADY SUSPENDED" : "PICK A REASON AND A TIME", Can(Action::kSuspend, utc)}};
       v.info = !streamer_ && !p.gone;
       return v;
@@ -528,30 +530,32 @@ View Tab::Look(std::uint64_t ms, std::int64_t utc) const {
     case Screen::kReason:
     case Screen::kDuration:
       v.title = (v.screen == Screen::kReason ? "WHY? " : "HOW LONG? ") + chosen_.name;
-      for (const Choice& c : v.screen == Screen::kReason ? lobby_.reasons : lobby_.durations) v.choices.push_back(c.label);
+      for (const Choice& c : v.screen == Screen::kReason ? lobby_.reasons : Durations()) v.choices.push_back(c.label);
       return v;
     default: break;
   }
   v.who = chosen_.name;
   switch (v.screen) {
     case Screen::kAsk:
-      v.ask = Ask(false);
+      v.ask = "KICK FROM THE LOBBY?";
       if (action_ == Action::kSuspend) v.ask = "SUSPEND FOR " + duration_.label + "?", v.detail = reason_.label;
-      if (action_ == Action::kMute) v.detail = "30 MINUTES";
-      v.foot = "STEP 1 OF 2";
+      if (action_ == Action::kMute) v.ask = "MUTE FOR " + duration_.label + "?", v.detail = "NOBODY WILL HEAR THEM";
+      if (action_ == Action::kUnmute) v.ask = "UNMUTE?", v.detail = "EVERYONE WILL HEAR THEM AGAIN";
+      v.foot = chosen_.staff ? "STEP 1 OF 2: STAFF" : "STEP 1 OF 2";
       v.no = v.yes = true;
       return v;
     case Screen::kSure:
       v.no = true;
-      v.foot = "STEP 2 OF 2";
+      v.foot = chosen_.staff ? "STEP 2 OF 2: STAFF" : "STEP 2 OF 2";
       if (!ready_) {
         v.ask = "ASKING THE SERVER...";
         return v;
       }
       v.who = prepared_.name;
-      v.ask = Ask(true);
+      v.ask = action_ == Action::kUnmute ? "REALLY UNMUTE?" : "REALLY KICK?";
       if (action_ == Action::kSuspend) v.ask = "REALLY SUSPEND FOR " + prepared_.duration + "?";
-      if (action_ != Action::kKick) v.detail = prepared_.reason;
+      if (action_ == Action::kMute) v.ask = "REALLY MUTE FOR " + prepared_.duration + "?";
+      v.detail = action_ == Action::kUnmute ? "EVERYONE WILL HEAR THEM AGAIN" : action_ == Action::kKick ? "" : prepared_.reason;
       v.yes = ms - since_ >= kSureMs && ms - readyAt_ >= kGuardMs;
       return v;
     case Screen::kWait: v.ask = "PLEASE WAIT..."; return v;

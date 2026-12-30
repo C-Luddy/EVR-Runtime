@@ -37,12 +37,12 @@ struct Lobby {
   bool moderator = false;
   std::string match, guild;
   std::vector<Player> players;
-  std::vector<Choice> reasons, durations;
+  std::vector<Choice> reasons, durations, muteDurations;
 };
 /// moderator/lobby's answer. False: not one.
 bool ParseLobby(std::string_view json, Lobby* out);
 
-enum class Action { kKick, kMute, kSuspend };
+enum class Action { kKick, kMute, kSuspend, kUnmute };  // kUnmute: the mute's button, on who is muted
 
 /// moderator/prepare's answer: what Atlas will do.
 struct Prepared {
@@ -152,9 +152,10 @@ class Tab {
   void Show(const Lobby& lobby);
   void Sort();
   void Finish(std::string says, std::string detail, std::uint64_t ms);
+  const std::vector<Choice>& Durations() const { return action_ == Action::kMute ? lobby_.muteDurations : lobby_.durations; }
+  Action Deed(unsigned index) const { return index == 1 && chosen_.mutedUntil != 0 ? Action::kUnmute : static_cast<Action>(index); }
   bool Can(Action a, std::int64_t utc) const;
   bool Same(const Prepared& p) const;
-  std::string Ask(bool sure) const;
 
   bool up_ = false, known_ = false, streamer_ = false;
   Screen screen_ = Screen::kClosed;
