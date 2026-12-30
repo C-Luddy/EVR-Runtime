@@ -7,12 +7,12 @@ Every release of EVR-Runtime, newest first. "Beta" is the DevTest channel, "stab
 
 **New**
 - PC and Quest: how loud each player is, on the tablet. Open LOBBY or PARTY, press a player, then VOLUME: QUIETER and LOUDER, from 0
-  to 200 %. Only for you, and remembered. Not yet tested in VR.
-- PC: ADD FRIEND on the tablet, as on Quest. Not yet tested in VR.
+  to 200 %. Only for you, and remembered. Tested in VR on PC; not yet on a headset (Quest).
+- PC: ADD FRIEND on the tablet, as on Quest. Tested in VR.
 
 **Fixes (PC and Quest)**
 - Voices no longer cut out so easily when packets get lost or the FPS is low. Only what was really lost is missing, and what
-  comes late is still played. Not yet tested with players.
+  comes late is still played. Tested with players on PC; not yet on a headset (Quest).
 - The crash when a party member leaves a match or a lobby. For a moment the game still looked for the leader's lobby after
   its own was gone. Seen in a Quest player's log; not yet tested on a headset.
 

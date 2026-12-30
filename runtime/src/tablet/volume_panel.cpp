@@ -280,7 +280,6 @@ void UpdatePage(void* buttons) {
   }
   if (nameless) Say(4, "volume: a player's page has no name on it");
   if ((seen.live >> kGhostAll & 1) != 0) Say(5, "volume: your own page: no volume there");
-  if (up && now.view == View::kNone && (seen.live | seen.tiles) == 0xFF) Say(6, "volume: this page has no free place");
 
   if (was.view != now.view || was.place != now.place || was.percent != now.percent) {
     Draw(at, was, now);
