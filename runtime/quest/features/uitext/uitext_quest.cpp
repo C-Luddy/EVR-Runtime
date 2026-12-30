@@ -14,6 +14,7 @@
 #include <string>
 #include <utility>
 
+#include "evr/symbol.h"
 #include "evr/ui_text.h"
 #include "features/uitext/canvas_place.h"
 #include "log/log.h"
@@ -121,9 +122,14 @@ std::atomic<bool> g_following{false};
 std::mutex g_followMutex;
 std::map<std::pair<CanvasPlace, std::uint64_t>, bool> g_followed;  // place, item
 
+std::atomic<void (*)(void*, std::uint32_t, const char*)> g_titles{nullptr};
+constexpr std::uint64_t kTitle = evr::Symbol64("title");
+
 }  // namespace
 
 void SawText(std::uint64_t system, std::uint64_t handle, std::uint64_t item, const char* text) {
+    if (item == kTitle && text != nullptr)
+        if (const auto titles = g_titles.load()) titles(reinterpret_cast<void*>(system), static_cast<std::uint32_t>(handle), text);
     const bool ours = g_follows != nullptr && g_follows(text);
     if (!ours && !g_following.load(std::memory_order_relaxed)) return;
     CanvasPlace place;
@@ -155,6 +161,17 @@ CanvasRef FindCanvas(std::uint64_t actor) {
     const Handle h = Canvas(g_gameNow, actor);
     return {h.canvas, static_cast<std::uint32_t>(h.pool)};
 }
+
+CanvasRef FindCanvasIn(void* space, std::uint64_t actor) {
+    if (!g_ready.load() || space == nullptr) return {};
+    Handle h;
+    g_game.find(&h, space, actor, kAnyComponent);
+    return h.game != nullptr ? CanvasRef{h.canvas, static_cast<std::uint32_t>(h.pool)} : CanvasRef{};
+}
+void SetCanvasText(const CanvasRef& at, std::uint64_t item, const char* text) {
+    if (g_ready.load() && at.canvas != nullptr) g_game.setText(at.canvas, at.pool, item, text);
+}
+void WatchTitles(void (*fn)(void*, std::uint32_t, const char*)) { g_titles = fn; }
 
 void OnFrame(void* game) {
     g_gameNow = game;

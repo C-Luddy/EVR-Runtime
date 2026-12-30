@@ -31,6 +31,7 @@
 
 #include "evr/core.h"
 #include "evr/frame.h"
+#include "evr/symbol.h"
 #include "evr/ui_text.h"
 
 namespace evr {
@@ -83,7 +84,11 @@ std::mutex g_followMutex;
 std::map<std::pair<std::uint64_t, std::uint64_t>, std::pair<void*, std::uint32_t>> g_followed;  // (actor, item) -> component
 void Follow(void* pool, std::uint32_t index, std::uint64_t item, const char* text);  // below
 
+void (*g_titles)(void*, std::uint32_t, const char*) = nullptr;
+constexpr std::uint64_t kTitle = Symbol64("title");
+
 int SetItemTextHook(void* pool, std::uint32_t index, std::uint64_t item, const char* text) {
+  if (item == kTitle && g_titles != nullptr && text != nullptr) g_titles(pool, index, text);
   if (!g_watches.empty() && text != nullptr) Watched(pool, index, item, text);
   if (g_probeLeft.load(std::memory_order_relaxed) > 0 && text != nullptr) {
     std::lock_guard<std::mutex> lock(g_probeMutex);
@@ -258,6 +263,24 @@ void Drain() {
 }
 
 }  // namespace
+
+void WatchUiTitles(void (*fn)(void*, std::uint32_t, const char*)) { g_titles = fn; }
+
+bool CanReachUiCanvas() { return g_find != nullptr && g_setItemText != nullptr; }
+
+void FindUiCanvas(void* space, std::uint64_t actor, void** system, std::uint32_t* handle) {
+  *system = nullptr;
+  const std::int64_t index = space != nullptr ? ActorIndex(reinterpret_cast<std::uintptr_t>(space), actor) : -1;
+  if (index < 0) return;
+  Handle h{nullptr, 0};
+  g_find(&h, space, kIdentBase | static_cast<std::uint64_t>(index), kAnyComponent);
+  *system = h.pool;
+  *handle = h.index;
+}
+
+void SetUiCanvasText(void* system, std::uint32_t handle, std::uint64_t item, const char* text) {
+  g_setItemText(system, handle, item, text);
+}
 
 void ProbeUiText(int limit) { g_probeLeft.store(limit); }
 

@@ -28,6 +28,8 @@
 #include "features/arena/arena_quest.h"
 #include "features/effects/effects_quest.h"
 #include "features/gunvent/gunvent_quest.h"
+#include "features/tablet/volume_quest.h"
+#include "features/voice/voice_quest.h"
 #include "features/foveation/foveation_quest.h"
 #include "features/friends/friends.h"
 #include "features/friends/panel_quest.h"
@@ -621,6 +623,8 @@ void SetUp(const std::string& root) {
     evr::quest::quit::Install(h, m.bias, root);       // the menu's QUIT closes the game
     evr::quest::effects::Install(h, m.bias, root);    // no particle effect plays on at 0,0,0 without its actor
     evr::quest::gunvent::Install(h, m.bias);          // the player's gun hears its own vent
+    // Other players' voices at lost packets and slow frames, and on the tablet how loud each is.
+    evr::quest::tablet::InstallVolume(h, m.bias, root, evr::quest::voice::Install(h, m.bias));
     evr::quest::profiler::SetViewSource(&evr::quest::fullview::View);
     evr::quest::profiler::SetPoolSource(&evr::quest::gameheap::Free);
     evr::quest::profiler::Install(h, m.bias, root);   // evr-on-profiler
