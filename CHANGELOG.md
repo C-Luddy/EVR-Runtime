@@ -6,7 +6,7 @@ Every release of EVR-Runtime, newest first. "Beta" is the DevTest channel, "stab
 ## 1.0.11 beta (2026-12-30)
 
 **New**
-- PC and Quest: how loud each player is, on the tablet. Open LOBBY or PARTY, press a player: VOLUME - and VOLUME +, from 0
+- PC and Quest: how loud each player is, on the tablet. Open LOBBY or PARTY, press a player, then VOLUME: QUIETER and LOUDER, from 0
   to 200 %. Only for you, and remembered. Not yet tested in VR.
 - PC: ADD FRIEND on the tablet, as on Quest. Not yet tested in VR.
 

@@ -1,5 +1,5 @@
-// tablet/volume_panel.h: VOLUME - and VOLUME + on the tablet's page of another player, one code for PC and Quest: the
-// game's button system (CR15ButtonInteractCS) and its canvas calls are laid out alike on both. The rules: volume.h.
+// tablet/volume_panel.h: VOLUME on the tablet's page of another player, one code for PC and Quest: the game's button
+// system (CR15ButtonInteractCS) and its canvas calls are laid out alike on both. The rules: volume.h, the look: volume_page.h.
 #pragma once
 
 #include <cstddef>
@@ -23,7 +23,6 @@ struct Platform {
   const void* (*element)(const Canvas& at, std::uint64_t name, std::uint32_t* number) = nullptr;
   void (*show)(const Canvas& at, std::uint64_t element, bool on) = nullptr;
   void (*text)(const Canvas& at, std::uint64_t element, const char* text) = nullptr;
-  void (*picture)(const Canvas& at, std::uint64_t element, std::uint64_t sprite) = nullptr;
   std::uint64_t (*now)() = nullptr;                                                // ms
   const char* (*userName)(void* netGame, std::uint32_t user) = nullptr;            // null: no such player
   bool (*otherMod)() = nullptr;  // another mod has its own volume on this page: ours stays away
@@ -40,7 +39,8 @@ bool Start(bool voices);
 /// Hooks. Any thread.
 void OnUpdate(void* buttons);                                                      // calls the game's
 void OnEvent(std::uint64_t space, std::uint64_t event);                            // evr/events.h
-/// Serves the level's button table with option 7's box in its place (evr/resources.h).
+/// Serves the page with our elements, and the level's button table with our boxes (evr/resources.h).
+bool ServePage(const void* original, std::uint64_t size, const void** out, std::uint64_t* outSize, void* user);
 bool ServeTable(const void* original, std::uint64_t size, const void** out, std::uint64_t* outSize, void* user);
 inline constexpr std::uint64_t kTableLevel = 0x3f9915d3001dc28eULL;
 

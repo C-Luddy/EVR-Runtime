@@ -1,8 +1,7 @@
 // tablet/volume.h: how loud each other player is, for this player only. Pure logic, PC and Quest.
 //
-// The tablet's page of another player (LOBBY or PARTY, then the player) has eight option tiles. The game never uses the
-// last two of the bottom row (6 and 7): they become VOLUME - and VOLUME +. Your own page is told by option 3 (GHOST
-// ALL), which only it has.
+// The tablet's page of another player (LOBBY or PARTY, then the player) gets a VOLUME tile, which turns the page into
+// QUIETER, the level and LOUDER (volume_page.h). Your own page is told by option 3 (GHOST ALL), which only it has.
 #pragma once
 
 #include <algorithm>
@@ -107,76 +106,68 @@ inline void Scale(std::int16_t* samples, std::size_t n, int percent) {
 
 // ---- the page ----
 
-inline constexpr unsigned kStats = 0, kGhostAll = 3, kDown = 6, kUp = 7;  // options
-inline constexpr unsigned kOptions = 8;
+inline constexpr unsigned kGhostAll = 3;  // the option only your own page has
 
-/// The page's touch boxes: a bit for each option.
-struct Boxes {
-  unsigned live = 0;  // can be pressed
-  unsigned off = 0;   // switched off by the page's script, which does so for all when it sets the page up
+struct Seen {
+  unsigned live = 0;         // a bit for each place: its option can be pressed
+  unsigned tiles = 0;        // and: its tile is on the page
+  std::uint64_t player = 0;  // whose page it is, 0: not known
 };
 
-struct Todo {
-  bool take = false;   // switch our two boxes on
-  bool draw = false;   // write the tiles' texts and pictures, and show them
-  bool leave = false;  // hide the tiles, switch the boxes off, give the tiles back to the page's script
+enum class View {
+  kNone,   // the page as the game has it
+  kTile,   // with VOLUME in a free place
+  kLevel,  // the page is QUIETER, the level and LOUDER
 };
 
-/// What to do at each update of the page. `player`: whose page it is (0: not known), `percent` that player's level.
+/// What is on the page. Fed at each update of it.
 class Page {
  public:
-  Todo Step(const Boxes& boxes, std::uint64_t player, int percent, std::uint64_t nowMs) {
-    constexpr unsigned kOurs = 1u << kDown | 1u << kUp;
-    Todo todo;
-    const bool up = (boxes.live & 1u << kStats) != 0, own = (boxes.live & 1u << kGhostAll) != 0;
-    if (!up) {  // closed or sliding out: the tiles go with it, and are given back once it is out of sight
-      if (shown_) down_ = nowMs;
-      shown_ = false;
-      todo.leave = taken_ && nowMs - down_ >= kSlideMs;
-      if (todo.leave) taken_ = false;
-      return todo;
+  void Step(const Seen& seen, std::uint64_t nowMs) {
+    if (seen.live == 0) {  // closed, or sliding out: what is on it goes with it
+      if (up_) down_ = nowMs;
+      up_ = false;
+      if (nowMs - down_ >= kSlideMs) view_ = View::kNone;
+      return;
     }
-    if (own || player == 0) {
-      todo.leave = taken_;
-      shown_ = taken_ = false;
-      return todo;
+    if (!up_ || seen.player != player_ || seen.player == 0 || (seen.live >> kGhostAll & 1) != 0) {
+      view_ = View::kNone;
+      since_ = nowMs;
+      free_ = -1;
     }
-    const bool anew = !shown_ || (boxes.off & kOurs) != 0;
-    todo.take = anew;
-    if (anew || player != player_ || percent != percent_) {
-      again_ = 3;
-      next_ = nowMs;
+    up_ = true;
+    player_ = (seen.live >> kGhostAll & 1) != 0 ? 0 : seen.player;
+    if (player_ == 0 || view_ == View::kLevel) return;
+    int free = -1;
+    for (int i = 0; i < 8 && free < 0; ++i)
+      if (((seen.live | seen.tiles) >> i & 1) == 0) free = i;
+    if (free != free_) {
+      free_ = free;
+      since_ = nowMs;
+      if (view_ == View::kTile && (free < 0 || ((seen.live | seen.tiles) >> place_ & 1) != 0)) view_ = View::kNone;
     }
-    // More than once: the script may still be hiding what it does not use.
-    if (again_ > 0 && nowMs >= next_) {
-      todo.draw = true;
-      --again_;
-      next_ = nowMs + 150;
-    }
-    shown_ = taken_ = true;
-    player_ = player;
-    percent_ = percent;
-    return todo;
+    // Not at once: the page's script sets its tiles one after the other.
+    if (free_ < 0 || nowMs - since_ < kSettleMs) return;
+    view_ = View::kTile;
+    place_ = free_;
   }
-  /// The player whose tiles can be pressed now, 0: none.
-  std::uint64_t Pressable() const { return shown_ ? player_ : 0; }
-  /// The two tiles are ours, also while the page slides out.
-  bool Taken() const { return taken_; }
-  static constexpr std::uint64_t kSlideMs = 700;
+  /// VOLUME was pressed.
+  void Open() {
+    if (up_ && view_ == View::kTile) view_ = View::kLevel;
+  }
+  View Now() const { return view_; }
+  int Place() const { return place_; }
+  /// The page is up, so its boxes can be pressed.
+  bool Up() const { return up_; }
+  std::uint64_t Player() const { return player_; }
+
+  static constexpr std::uint64_t kSlideMs = 700, kSettleMs = 60;
 
  private:
-  bool shown_ = false, taken_ = false;
-  std::uint64_t player_ = 0, next_ = 0, down_ = 0;
-  int percent_ = kStock, again_ = 0;
+  View view_ = View::kNone;
+  bool up_ = false;
+  int place_ = 0, free_ = -1;
+  std::uint64_t player_ = 0, since_ = 0, down_ = 0;
 };
-
-/// Puts option 7's touch box over its tile: the game left it, unused, across two others. The table is
-/// CR15ButtonInteractCR's: 56 bytes of head, then rows of 296. False: not the table we know, nothing changed.
-inline constexpr std::size_t kTableHead = 56, kRow = 296, kRowName = 0, kRowActor = 8, kRowPlace = 128, kRowSize = 156;
-inline constexpr std::uint64_t kBox = 0x2755735736742790ULL;  // + option
-inline constexpr std::uint64_t kPageActor = 0xbedd89349a5c23f1ULL;
-bool PlaceBox(unsigned char* table, std::size_t size);
-/// Whether a row stands where its tile is, for option 6 or 7.
-bool BoxInPlace(const unsigned char* row, unsigned option);
 
 }  // namespace evr_volume

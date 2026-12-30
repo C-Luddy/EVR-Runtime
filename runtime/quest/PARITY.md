@@ -16,7 +16,7 @@ seen on a headset. The switches are empty files in the EVR folder (`README.md`).
 | Stuck on "Logging in" | a lost login or profile request is sent again; after 4 tries or 90 s the failure page with RETRY (`login/login_watch.h`) | Quest only, on, no switch; PC has a limit for Meta's replies (`login/meta_replies.h`) | tests; on a headset: open |
 | SEND LOGS | same | on, no switch | tests |
 | Voices at lost packets and low FPS | same code (`runtime/src/voice`); Quest also sends the whole microphone after a slow frame (`ovrplatform`) | on, no switch | tests; with players: open |
-| Tablet: VOLUME - and VOLUME + on a player's page | same code (`runtime/src/tablet`); in Echo Arena too; levels in `evr-voice-volume.txt`, no names | on, no switch; off without the voice fix | tests with a stand-in; in VR: open |
+| Tablet: VOLUME on a player's page, which opens QUIETER, the level and LOUDER | same code (`runtime/src/tablet`); in Echo Arena too; levels in `evr-voice-volume.txt`, no names | on, no switch; off without the voice fix | tests with a stand-in; in VR: open |
 | Tablet: ADD FRIEND | stock on Quest; on PC the script's question for the headset is answered with yes (`party/tablet_friend.h`) | on, no switch | tests; in VR: open |
 | Friends list | names and online state | on | tests, stand-in |
 | - panel in the menu: pictures, profile page, remove friend, invite | same | on; `evr-off-friendspanel` | tests on the emulator |

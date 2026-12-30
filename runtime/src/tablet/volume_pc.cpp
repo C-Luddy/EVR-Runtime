@@ -15,6 +15,7 @@
 #include "evr/resources.h"
 #include "evr/symbol.h"
 #include "evr/ui_text.h"
+#include "tablet/volume_page.h"
 #include "tablet/volume_panel.h"
 
 namespace evr_volume {
@@ -29,11 +30,9 @@ constexpr std::uint8_t kEnableBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x8
 constexpr std::uint64_t kDisableVA = 0x14092B9E0;
 constexpr std::uint8_t kDisableBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x48,
                                           0x89, 0x7C, 0x24, 0x20, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xF9};
-// CCanvasUICS::ShowUIElement and SetSpriteUV (system, handle, element, value)
+// CCanvasUICS::ShowUIElement (system, handle, element, value)
 constexpr std::uint64_t kShowVA = 0x1403810F0;
 constexpr std::uint8_t kShowBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x40, 0x41, 0x8B, 0xD9, 0x48, 0x8D, 0x44, 0x24, 0x38, 0x4D, 0x8B, 0xC8};
-constexpr std::uint64_t kPictureVA = 0x14037D220;
-constexpr std::uint8_t kPictureBytes[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x40, 0x49, 0x8B, 0xD9, 0x48, 0x8D, 0x44, 0x24, 0x38, 0x4D, 0x8B, 0xC8};
 // CCanvasUICS::FindPrimitiveID (system, &number, handle, name, &instance)
 constexpr std::uint64_t kElementVA = 0x1403037C0;
 constexpr std::uint8_t kElementBytes[] = {0x4C, 0x89, 0x4C, 0x24, 0x20, 0x53, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x58,
@@ -43,7 +42,6 @@ constexpr std::uint64_t kNameVA = 0x1401C98C0;
 constexpr std::uint8_t kNameBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x0F, 0xB7, 0xFA};
 
 int (*g_show)(void*, std::uint32_t, std::uint64_t, std::uint32_t) = nullptr;
-int (*g_picture)(void*, std::uint32_t, std::uint64_t, std::uint64_t) = nullptr;
 const char* (*g_name)(void*, std::uint16_t) = nullptr;
 std::uint32_t* (*g_element)(void*, std::uint32_t*, std::uint32_t, std::uint64_t, const void**) = nullptr;
 
@@ -97,7 +95,8 @@ void Log(const char* line) { evr::Log(evr::LogLevel::Info, "[EVR.VOLUME] %s", li
 }  // namespace
 
 void RegisterPc() {
-  evr::RegisterResourceTransform(evr::Symbol64("CR15ButtonInteractCR"), kTableLevel, &ServeTable, nullptr, "tablet volume button");
+  evr::RegisterResourceTransform(evr::Symbol64("CR15ButtonInteractCR"), kTableLevel, &ServeTable, nullptr, "tablet volume buttons");
+  evr::RegisterResourceTransform(evr::Symbol64("CUICanvasResource"), kPageCanvas, &ServePage, nullptr, "tablet volume page");
   evr::OnComponentEvent(&OnEvent);
 }
 
@@ -109,7 +108,7 @@ void InstallPc(bool voices) {
     return;
   }
   if (!Take(kEnableVA, kEnableBytes, &p.enable) || !Take(kDisableVA, kDisableBytes, &p.disable) || !Take(kShowVA, kShowBytes, &g_show) ||
-      !Take(kPictureVA, kPictureBytes, &g_picture) || !Take(kNameVA, kNameBytes, &g_name) ||
+      !Take(kNameVA, kNameBytes, &g_name) ||
       !Take(kElementVA, kElementBytes, &g_element) || !evr::CanReachUiCanvas())
     return Log("volume: off: the game's code differs");
   p.canvas = [](void* space, std::uint64_t actor) {
@@ -123,7 +122,6 @@ void InstallPc(bool voices) {
     return *number != ~0u ? in : nullptr;
   };
   p.show = [](const Canvas& at, std::uint64_t element, bool on) { g_show(at.system, at.handle, element, on ? 1 : 0); };
-  p.picture = [](const Canvas& at, std::uint64_t element, std::uint64_t sprite) { g_picture(at.system, at.handle, element, sprite); };
   p.text = [](const Canvas& at, std::uint64_t element, const char* text) { evr::SetUiCanvasText(at.system, at.handle, element, text); };
   p.now = [] { return static_cast<std::uint64_t>(GetTickCount64()); };
   p.userName = &UserName;

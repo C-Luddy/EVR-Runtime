@@ -15,6 +15,7 @@
 #include "hook/import_hook.h"
 #include "log/log.h"
 #include "platform/platform.h"
+#include "tablet/volume_page.h"
 #include "tablet/volume_panel.h"
 
 namespace evr::quest::tablet {
@@ -37,13 +38,11 @@ constexpr Pin kUpdate{BUTTONS "6UpdateEv", 0x1d93978, {0x6db63bef, 0x6d0133ed}};
 constexpr Pin kEnable{BUTTONS "15EnableComponentENS_18SCompactPoolHandleENS_24EComponentEnableCategoryE", 0x1d96298, {0xf81d0ff6, 0xa90153f5}};
 constexpr Pin kDisable{BUTTONS "16DisableComponentENS_18SCompactPoolHandleENS_24EComponentEnableCategoryE", 0x1d96354, {0xa9bd5bf7, 0xa90153f5}};
 constexpr Pin kShow{CANVAS "13ShowUIElementENS_18SCompactPoolHandleENS_9CSymbol64Ej", 0x1391298, {0xd10083ff, 0xa9017bf3}};
-constexpr Pin kPicture{CANVAS "11SetSpriteUVENS_18SCompactPoolHandleENS_9CSymbol64ES2_", 0x1391384, {0xd10083ff, 0xa9017bf3}};
 constexpr Pin kElement{"_ZNK10NRadEngine11CCanvasUICS15FindPrimitiveIDENS_18SCompactPoolHandleENS_9CSymbol64ERPKNS_17CUICanvasInstanceE", 0x138fb10,
                        {0xd10183ff, 0xf90013f8}};
 constexpr Pin kName{"_ZNK10NRadEngine8NRadGame11CR15NetGame8UserNameENS0_13SR15NetUserIdE", 0x1263a50, {0xf27c2c3f, 0x54000201}};
 
 uint32_t (*g_show)(void*, uint64_t, uint64_t, uint32_t) = nullptr;
-uint32_t (*g_picture)(void*, uint64_t, uint64_t, uint64_t) = nullptr;
 void (*g_enable)(void*, uint64_t, uint64_t) = nullptr;
 void (*g_disable)(void*, uint64_t, uint64_t) = nullptr;
 uint32_t (*g_element)(const void*, uint64_t, uint64_t, const void**) = nullptr;
@@ -85,7 +84,7 @@ bool InstallVolume(void* lib, uint64_t bias, const std::string& root, bool voice
     if (!voices) return evr_volume::Start(false);
     void* update = nullptr;
     if (!Take(lib, bias, kUpdate, &update) || !Take(lib, bias, kEnable, &g_enable) || !Take(lib, bias, kDisable, &g_disable) ||
-        !Take(lib, bias, kShow, &g_show) || !Take(lib, bias, kPicture, &g_picture) || !Take(lib, bias, kName, &g_name) ||
+        !Take(lib, bias, kShow, &g_show) || !Take(lib, bias, kName, &g_name) ||
         !Take(lib, bias, kElement, &g_element))
         return false;
     g_file = new std::string(root + "/evr-voice-volume.txt");
@@ -102,7 +101,6 @@ bool InstallVolume(void* lib, uint64_t bias, const std::string& root, bool voice
         return *number != ~0u ? in : nullptr;
     };
     p.show = [](const Canvas& at, uint64_t element, bool on) { g_show(at.system, at.handle, element, on ? 1 : 0); };
-    p.picture = [](const Canvas& at, uint64_t element, uint64_t sprite) { g_picture(at.system, at.handle, element, sprite); };
     p.text = [](const Canvas& at, uint64_t element, const char* text) { uitext::SetCanvasText({at.system, at.handle}, element, text); };
     p.now = [] {
         timespec t{};
@@ -117,7 +115,9 @@ bool InstallVolume(void* lib, uint64_t bias, const std::string& root, bool voice
     if (!r.ok) return log::Log("volume: off: %s", r.reason.c_str()), false;
     p.update = reinterpret_cast<void (*)(void*)>(before);
     evr::RegisterResourceTransform(evr::Symbol64("CR15ButtonInteractCR"), evr_volume::kTableLevel, &evr_volume::ServeTable, nullptr,
-                                   "tablet volume button");
+                                   "tablet volume buttons");
+    evr::RegisterResourceTransform(evr::Symbol64("CUICanvasResource"), evr_volume::kPageCanvas, &evr_volume::ServePage, nullptr,
+                                   "tablet volume page");
     evr::OnComponentEvent(&evr_volume::OnEvent);
     return evr_volume::Start(true);
 }
