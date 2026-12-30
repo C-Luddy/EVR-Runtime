@@ -303,7 +303,7 @@ Drawn Draw(const View& v) {
         const Layout::Deed& at = l.deeds[i];
         show(at.back), show(at.strip), show(at.icon);
         say(at.label, info ? "INFO" : v.deeds[i].label);
-        say(at.line, info ? (v.info || !v.streamer ? "LEVEL, GAMES, RECORD, NAMES" : "OFF IN STREAMER MODE") : v.deeds[i].line);
+        say(at.line, info ? (v.info || !v.streamer ? "LEVEL, GAMES, RECORD" : "OFF IN STREAMER MODE") : v.deeds[i].line);
         show(at.dim, !can);
         if (can) live(info ? Button::kInfo : Button::kAction, info ? 0 : i);
       }

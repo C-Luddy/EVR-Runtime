@@ -4,6 +4,7 @@
 #include <time.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstring>
 #include <mutex>
 #include <thread>
@@ -17,6 +18,7 @@
 #include "social/social.h"
 #include "tablet/moderator_page.h"
 #include "tablet/moderator_panel.h"
+#include "tablet/moderator_site.h"
 #include "platform/platform.h"
 #include "tablet/volume_page.h"
 #include "tablet/volume_panel.h"
@@ -92,8 +94,12 @@ void StartModerator(void* lib, uint64_t bias, const std::string& root) {
     p.utc = [] { return static_cast<int64_t>(time(nullptr)); };
     p.send = [](const evr_moderator::Call& call) {
         std::thread([call] {
-            const evr_social::RpcReply r = evr_social::CallRpc(call.rpc, call.json);
-            evr_moderator::OnReply(call.number, {r.ok, r.status, r.error, r.body});
+            // Never destroyed: a call may still run when the game ends.
+            static evr_moderator::Site& site = *new evr_moderator::Site({&evr_moderator::CallAtlas, &evr_social::Token,
+                [] { return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()); },
+                evr_moderator::g_platform.utc});
+            evr_moderator::OnReply(call.number, site.Ask(call));
+            site.Follow();
         }).detach();
     };
     p.read = [] { return evr::ReadFile(*g_moderatorFile); };

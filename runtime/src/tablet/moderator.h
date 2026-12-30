@@ -1,10 +1,10 @@
 // tablet/moderator.h: the tablet's MOD tab, for moderators only: who is in the lobby, and KICK, SERVER MUTE, SUSPEND.
 // Pure logic, PC and Quest. The look is moderator_page.h, the game's side moderator_panel.h.
 //
-// Atlas decides who sees the tab and who may do what (its moderator/lobby, moderator/prepare and moderator/confirm); what
-// is here only keeps a finger from doing something it did not mean:
-//   - An action is asked for twice. The first question is ours; the second is Atlas's own words for what it will do, and
-//     is only shown when they are what was asked for. Its YES comes after kSureMs.
+// Atlas decides who sees the tab and who may do what (moderator_site.h asks it); what is here only keeps a finger from
+// doing something it did not mean:
+//   - An action is asked for twice. The first question is ours; the second comes after a fresh look at who is
+//     there and what the player may do, and is only shown when it is what was asked for. Its YES comes after kSureMs.
 //   - A press right after a change of the page (kGuardMs) is for what was there before: it does nothing.
 //   - A player keeps the place in the list while the list is up, also when gone.
 //   - Whoever was pressed stays the one, by account, whatever happens to the list.
@@ -35,6 +35,8 @@ struct Choice {
 };
 struct Lobby {
   bool moderator = false;
+  bool closed = false;         // a private match: Atlas does not say who is in it
+  bool historyComing = false;
   std::string match, guild;
   std::vector<Player> players;
   std::vector<Choice> reasons, durations, muteDurations;

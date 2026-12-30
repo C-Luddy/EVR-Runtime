@@ -1,0 +1,92 @@
+// tablet/moderator_site.h: where the MOD tab's answers come from. The tab (moderator.h) asks four questions,
+// moderator/lobby, moderator/info, moderator/prepare and moderator/confirm; they are answered here out of the calls the
+// echovrce website makes, with the player's own login. Atlas needs nothing new:
+//   security/manifest     the player's roles in the lobby's guild: who sees the tab
+//   mute/match, match     which match the player is in, who is there, who is muted
+//   enforcement/journals  the guild's kicks and suspensions
+//   player/statistics, earlyquit/history (global operators only)
+//   enforcement/kick, enforcement/mute, enforcement/mutes
+// Atlas checks the role again at each kick, suspension and mute. The limit of 5 hours for who has the enforcer role alone
+// is checked here only, as the website does with its own limits.
+// Pure logic, PC and Quest.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "tablet/moderator.h"
+
+namespace evr_moderator {
+
+class Site {
+ public:
+  struct Io {
+    /// POST /v2/rpc/<id>; an answer of more than `most` bytes is a failure.
+    std::function<Reply(const std::string& id, const std::string& json, std::size_t most)> call;
+    std::function<std::string()> token;  // the player's, "" when there is none
+    std::function<std::uint64_t()> ms;
+    std::function<std::int64_t()> utc;
+  };
+  explicit Site(Io io) : io_(std::move(io)) {}
+
+  /// Answers one call of the tab. Worker threads only: it waits for Atlas.
+  Reply Ask(const Call& call);
+  /// After an answer was handed on: gets the guild's history if the open tab lacks it. It can take seconds.
+  void Follow();
+
+ private:
+  struct Record {
+    std::string reason;
+    std::int64_t at = 0, until = 0;
+  };
+  struct Role {
+    bool moderator = false, senior = false, op = false;
+  };
+  struct Here {  // the player's match
+    std::string self, match, guild, body;  // body: the match's label
+    std::map<std::string, std::int64_t> muted;
+  };
+  struct Pending {
+    std::string token, match, guild, id, action, reason, length;
+    bool longOne = false;
+    std::uint64_t until = 0;
+  };
+
+  Reply Lobby(bool open);
+  Reply Info(const std::string& match, const std::string& id);
+  Reply Prepare(const std::string& json);
+  Reply Confirm(const std::string& json);
+  /// Each false: `*bad` is the answer to give.
+  bool Where(Here* here, Reply* bad);
+  bool RoleIn(const std::string& self, const std::string& guild, bool fresh, Role* role, Reply* bad);
+  bool Nowhere(const std::string& self, bool* nowhere, Reply* bad);
+  bool History(const std::string& guild, const std::string& id, std::vector<Record>* out);
+  bool Fetch(const std::string& guild);
+
+  Io io_;
+  std::mutex mutex_;  // all below; never held during a call
+  std::string roleKey_, nowhereFor_;
+  Role role_;
+  std::uint64_t roleAt_ = 0, nowhereAt_ = 0;
+  std::string historyOf_, wanted_;
+  std::map<std::string, std::vector<Record>> history_;
+  std::uint64_t historyAt_ = 0, failedAt_ = 0;
+  bool fetching_ = false;
+  Pending pending_;
+  std::uint32_t tokens_ = 0;
+};
+
+/// One of Atlas's calls (moderator_call.cpp). Worker threads only. Status 0: no answer.
+Reply CallAtlas(const std::string& id, const std::string& json, std::size_t most);
+
+/// The account id in a session token, "" when there is none.
+std::string AccountOf(const std::string& token);
+/// Seconds since 1970 of "2026-12-30T07:01:02.5+01:00"; 0 when it is none, or the zero time.
+std::int64_t ParseTime(const std::string& text);
+
+}  // namespace evr_moderator

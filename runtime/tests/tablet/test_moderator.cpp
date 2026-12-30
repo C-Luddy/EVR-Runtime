@@ -420,6 +420,8 @@ TEST(ModeratorTab, InfoOnAPlayer) {
 
   p.says["moderator/info"] = Play::Fine({{"user_id", "2"}});
   p.Press(Button::kInfo);
+  EXPECT_EQ(p.Look().facts.size(), 4u) << "early quits: for global operators";
+  EXPECT_EQ(p.Look().noteTitle, "");
   EXPECT_EQ(p.Look().status, "RECORD NOT AVAILABLE") << "never a clean record that nobody read";
   p.Press(Button::kBack);
   p.says["moderator/info"] = Play::Fine({{"user_id", "3"}, {"records", json::array()}});

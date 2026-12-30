@@ -19,6 +19,7 @@
 #include "social/social.h"
 #include "tablet/moderator_page.h"
 #include "tablet/moderator_panel.h"
+#include "tablet/moderator_site.h"
 #include "tablet/volume_page.h"
 #include "tablet/volume_panel.h"
 
@@ -108,8 +109,10 @@ void StartModerator() {
   p.utc = [] { return static_cast<std::int64_t>(std::time(nullptr)); };
   p.send = [](const evr_moderator::Call& call) {
     std::thread([call] {
-      const evr_social::RpcReply r = evr_social::CallRpc(call.rpc, call.json);
-      evr_moderator::OnReply(call.number, {r.ok, r.status, r.error, r.body});
+      // Never destroyed: a call may still run when the game ends.
+      static evr_moderator::Site& site = *new evr_moderator::Site({&evr_moderator::CallAtlas, &evr_social::Token, [] { return static_cast<std::uint64_t>(GetTickCount64()); }, evr_moderator::g_platform.utc});
+      evr_moderator::OnReply(call.number, site.Ask(call));
+      site.Follow();
     }).detach();
   };
   p.read = [] { return Read(kModerator); };

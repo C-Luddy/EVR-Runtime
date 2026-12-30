@@ -101,6 +101,8 @@ bool ParseLobby(std::string_view text, Lobby* out) {
     l.reasons = Choices(j, "reasons", kChoices);
     l.durations = Choices(j, "durations", kChoices);
     l.muteDurations = Choices(j, "mute_durations", kChoices);
+    l.closed = Yes(j, "private");
+    l.historyComing = Yes(j, "history_coming");
     const auto players = j.find("players");
     if (l.match.empty() || (players != j.end() && !players->is_array())) return false;
     if (players != j.end())
@@ -220,7 +222,7 @@ bool Tab::Take(Call* call, std::uint64_t ms) {
     if (wait_ == 0 || ms - asked_ >= every) {
       asked_ = ms;
       if (wait_ == 0) wait_ = kShownMs;
-      Queue("moderator/lobby", "{}", ms, &list_);
+      Queue("moderator/lobby", Open() ? R"({"open":true})" : "{}", ms, &list_);
     }
   }
   if (calls_.empty()) return false;
@@ -468,7 +470,7 @@ View Tab::Look(std::uint64_t ms, std::int64_t utc) const {
         if (p.gone) c.line = "LEFT";
         else if (p.self) c.line = "YOU";
         else if (streamer_) c.line = "";
-        else if (p.noHistory) c.line = "HISTORY NOT AVAILABLE";
+        else if (p.noHistory) c.line = lobby_.historyComing ? "LOADING HISTORY..." : "HISTORY NOT AVAILABLE";
         else if (p.suspensions > 0) c.line = Count(p.suspensions, "SUSPENSION") + (p.kicks > 0 ? ", " + Count(p.kicks, "KICK") : ""), c.warn = true;
         else if (p.kicks > 0) c.line = Count(p.kicks, "KICK"), c.warn = true;
         else c.line = "NO HISTORY";
@@ -480,6 +482,7 @@ View Tab::Look(std::uint64_t ms, std::int64_t utc) const {
       if (n > kCards) v.pages = std::to_string(page_ + 1) + " / " + std::to_string((n - 1) / kCards + 1);
       if (trouble_) (v.cards.empty() ? v.status : v.hint) = "NO CONNECTION";
       else if (!loaded_) v.status = "LOADING...";
+      else if (v.cards.empty() && lobby_.closed) v.status = "NOT IN PRIVATE MATCHES";
       else if (streamer_) v.hint = "THE TAB IS HIDDEN: HOLD PROFILE TO OPEN IT";
       return v;
     }
@@ -514,17 +517,17 @@ View Tab::Look(std::uint64_t ms, std::int64_t utc) const {
         return std::to_string(g.wins) + " OF " + std::to_string(all) + (all > 0 ? " (" + std::to_string(g.wins * 100LL / all) + "%)" : "");
       };
       const auto level = [](const Info::Games& g) { return g.level < 0 ? std::string("?") : std::to_string(g.level); };
-      v.facts = {{"ARENA LEVEL", level(info_.arena)}, {"ARENA WINS", won(info_.arena)}, {"COMBAT LEVEL", level(info_.combat)}, {"COMBAT WINS", won(info_.combat)},
-                 {"EARLY QUITS", info_.earlyQuits < 0 ? "?" : std::to_string(info_.earlyQuits)}};
+      v.facts = {{"ARENA LEVEL", level(info_.arena)}, {"ARENA WINS", won(info_.arena)}, {"COMBAT LEVEL", level(info_.combat)}, {"COMBAT WINS", won(info_.combat)}};
+      if (info_.earlyQuits >= 0) v.facts.push_back({"EARLY QUITS", std::to_string(info_.earlyQuits)});  // for global operators
       for (std::size_t i = 0; i < info_.names.size(); ++i) v.note += (i == 0 ? "" : ", ") + info_.names[i];
-      if (v.note.empty()) v.note = info_.namesKnown ? "NONE" : "?";
-      v.noteTitle = "EARLIER NAMES";
+      if (v.note.empty() && info_.namesKnown) v.note = "NONE";
+      if (!v.note.empty()) v.noteTitle = "EARLIER NAMES";
       v.note = Plain(v.note, 60);
       for (const Info::Record& r : info_.records) {
         const std::string ago = utc > r.at ? Span(utc - r.at) + " AGO" : "NOW";
         v.records.push_back({(r.kick ? std::string("KICK") : Span(r.seconds)) + ", " + ago, r.reason, !r.kick});
       }
-      if (v.records.empty()) v.status = info_.recordsKnown ? "NO KICKS OR SUSPENSIONS" : "RECORD NOT AVAILABLE";
+      if (v.records.empty()) v.status = info_.recordsKnown ? "NO KICKS OR SUSPENSIONS" : lobby_.historyComing ? "LOADING. GO BACK AND TRY AGAIN" : "RECORD NOT AVAILABLE";
       return v;
     }
     case Screen::kReason:
