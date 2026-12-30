@@ -14,6 +14,9 @@
 #include "features/uitext/uitext_quest.h"
 #include "hook/import_hook.h"
 #include "log/log.h"
+#include "social/social.h"
+#include "tablet/moderator_page.h"
+#include "tablet/moderator_panel.h"
 #include "platform/platform.h"
 #include "tablet/volume_page.h"
 #include "tablet/volume_panel.h"
@@ -42,12 +45,16 @@ constexpr Pin kElement{"_ZNK10NRadEngine11CCanvasUICS15FindPrimitiveIDENS_18SCom
                        {0xd10183ff, 0xf90013f8}};
 constexpr Pin kName{"_ZNK10NRadEngine8NRadGame11CR15NetGame8UserNameENS0_13SR15NetUserIdE", 0x1263a50, {0xf27c2c3f, 0x54000201}};
 
+constexpr Pin kAlpha{"_ZN10NRadEngine17CUICanvasInstance14SetCanvasAlphaEf", 0x1a65bcc, {0xbd435801, 0x52a6a008}};
+
 uint32_t (*g_show)(void*, uint64_t, uint64_t, uint32_t) = nullptr;
 void (*g_enable)(void*, uint64_t, uint64_t) = nullptr;
 void (*g_disable)(void*, uint64_t, uint64_t) = nullptr;
 uint32_t (*g_element)(const void*, uint64_t, uint64_t, const void**) = nullptr;
 const char* (*g_name)(void*, uint64_t) = nullptr;
-std::string* g_file = nullptr;  // stays for good: detached threads read it
+// These stay for good: detached threads read them.
+std::string* g_file = nullptr;
+std::string* g_moderatorFile = nullptr;
 
 template <class Fn>
 bool Take(void* lib, uint64_t bias, const Pin& pin, Fn* fn) {
@@ -65,6 +72,7 @@ const char* UserName(void* netGame, uint32_t user) {
     return name != nullptr && std::strcmp(name, "[INVALID]") != 0 ? name : nullptr;
 }
 
+template <std::string** kFile>
 void Save(const std::string& text) {
     static std::atomic<unsigned> newest{0};
     const unsigned turn = ++newest;
@@ -72,8 +80,30 @@ void Save(const std::string& text) {
         static std::mutex one;
         std::lock_guard<std::mutex> lock(one);
         if (turn != newest.load()) return;  // a later press writes it all
-        if (!evr::WriteFileAtomic(*g_file, text)) log::Log("volume: the levels were not saved");
+        if (!evr::WriteFileAtomic(**kFile, text)) log::Log("volume: %s was not saved", (*kFile)->c_str());
     }).detach();
+}
+
+void StartModerator(void* lib, uint64_t bias, const std::string& root) {
+    auto& p = evr_moderator::g_platform;
+    if (!Take(lib, bias, kAlpha, &p.alpha)) return;
+    g_moderatorFile = new std::string(root + "/evr-moderator.txt");
+    p.log = [](const char* line) { log::Log("%s", line); };
+    p.utc = [] { return static_cast<int64_t>(time(nullptr)); };
+    p.send = [](const evr_moderator::Call& call) {
+        std::thread([call] {
+            const evr_social::RpcReply r = evr_social::CallRpc(call.rpc, call.json);
+            evr_moderator::OnReply(call.number, {r.ok, r.status, r.error, r.body});
+        }).detach();
+    };
+    p.read = [] { return evr::ReadFile(*g_moderatorFile); };
+    p.save = &Save<&g_moderatorFile>;
+    if (!evr_moderator::Start()) return;
+    evr::RegisterResourceTransform(evr::Symbol64("CR15ButtonInteractCR"), evr_volume::kTableLevel, &evr_moderator::ServeTable, nullptr,
+                                   "tablet moderator buttons");
+    evr::RegisterResourceTransform(evr::Symbol64("CUICanvasResource"), evr_moderator::kRootCanvas, &evr_moderator::ServePage, nullptr,
+                                   "tablet moderator tab");
+    evr::OnComponentEvent(&evr_moderator::OnEvent);
 }
 
 }  // namespace
@@ -81,7 +111,6 @@ void Save(const std::string& text) {
 bool InstallVolume(void* lib, uint64_t bias, const std::string& root, bool voices) {
     auto& p = g_platform;
     p.log = [](const char* line) { log::Log("%s", line); };
-    if (!voices) return evr_volume::Start(false);
     void* update = nullptr;
     if (!Take(lib, bias, kUpdate, &update) || !Take(lib, bias, kEnable, &g_enable) || !Take(lib, bias, kDisable, &g_disable) ||
         !Take(lib, bias, kShow, &g_show) || !Take(lib, bias, kName, &g_name) ||
@@ -109,7 +138,8 @@ bool InstallVolume(void* lib, uint64_t bias, const std::string& root, bool voice
     };
     p.userName = &UserName;
     p.read = [] { return evr::ReadFile(*g_file); };
-    p.save = &Save;
+    p.save = &Save<&g_file>;
+    p.also = &evr_moderator::OnUpdate;
     void* before = nullptr;
     const hook::Result r = hook::HookImport("libr15.so", kUpdate.symbol, reinterpret_cast<void*>(&evr_volume::OnUpdate), &before);
     if (!r.ok) return log::Log("volume: off: %s", r.reason.c_str()), false;
@@ -119,7 +149,8 @@ bool InstallVolume(void* lib, uint64_t bias, const std::string& root, bool voice
     evr::RegisterResourceTransform(evr::Symbol64("CUICanvasResource"), evr_volume::kPageCanvas, &evr_volume::ServePage, nullptr,
                                    "tablet volume page");
     evr::OnComponentEvent(&evr_volume::OnEvent);
-    return evr_volume::Start(true);
+    StartModerator(lib, bias, root);
+    return evr_volume::Start(voices);
 }
 
 }  // namespace evr::quest::tablet
