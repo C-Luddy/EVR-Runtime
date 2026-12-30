@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "evr/core.h"
+#include "evr/events.h"
 #include "evr/frame.h"
 #include "evr/ui_text.h"
 
@@ -279,6 +280,17 @@ void ProbeUiText(int limit) { g_probeLeft.store(limit); }
 
 void WatchUiText(std::uint64_t item, UiTextWatch fn) {
   if (fn != nullptr) g_watches.push_back({item, fn});
+}
+
+bool IsGameSpace(std::uint64_t space) {
+  void* game = nullptr;
+  if (space == 0 || g_getGameSpace == nullptr || !Read(reinterpret_cast<std::uintptr_t>(ResolveVA(kGameVA)), &game) || game == nullptr)
+    return false;
+  std::uint64_t spaces = 0;
+  if (!Read(reinterpret_cast<std::uintptr_t>(game) + kSpaceCount, &spaces) || spaces > 64) return false;
+  for (std::uint64_t s = 0; s < spaces; ++s)
+    if (reinterpret_cast<std::uint64_t>(g_getGameSpace(game, s)) == space) return true;
+  return false;
 }
 
 void FollowUiText(bool (*is)(const char*)) { g_follows = is; }

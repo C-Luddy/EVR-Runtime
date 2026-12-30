@@ -77,7 +77,7 @@ int g_stageCheckFrames = 0;                 // game-loop thread: frames until th
 
 bool SendPlay() {
   const std::uint64_t space = g_menuSpace.load();
-  const int index = space ? evr::ActorIndex(space, kHomePage) : -1;
+  const int index = evr::IsGameSpace(space) ? evr::ActorIndex(space, kHomePage) : -1;
   void* send = evr::ResolveVA(kSendLocalVA);
   if (index < 0 || send == nullptr || !evr::IsReadable(reinterpret_cast<void*>(space + 0x58), 8)) return false;
   std::uint64_t ev[5];
