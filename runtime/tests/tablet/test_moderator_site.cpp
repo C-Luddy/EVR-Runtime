@@ -29,6 +29,8 @@ std::string TokenOf(const std::string& uid) {
 
 struct Atlas {
   std::vector<std::string> roles{"enforcer"};
+  int quits = 3;
+  std::string quitsOf = "ann";
   std::string guild = "g", in = "m.node", token = TokenOf("me");
   json label{{"id", "m.node"}, {"group_id", "g"}, {"lobby_type", "public"},
              {"players",
@@ -59,7 +61,11 @@ struct Atlas {
     } else if (id == "enforcement/mute") out = {{"muted", j["duration"] != "0"}, {"applied", 1}};
     else if (id == "enforcement/kick") out = {{"success", true}, {"suspension_expiry", utc + (j["suspension_duration"] == "1s" ? 1 : 3600)}};
     else if (id == "player/statistics") out = {{"stats", {{"arena", {{"Level", {{"val", 12.0}, {"cnt", 1}}}, {"ArenaWins", {{"val", 30}, {"cnt", 1}}}}}}}};
-    else if (id == "earlyquit/history") out = {{"summary", {{"early_quits", 3}}}};
+    else if (id == "earlyquit/view") {
+      EXPECT_EQ(j, (json{{"group_id", "g"}, {"target_user_id", "ann"}}));
+      out = {{"user_id", quitsOf}, {"group_id", "g"}, {"state", {{"num_early_quits", 9}}}, {"guild", {{"quits", quits}, {"completions", 17}, {"quit_rate", 0.15}}}, {"recent_records", json::array()}};
+      if (quits == 0) out["guild"]["completions"] = 0;
+    }
     else ADD_FAILURE() << id;
     return {true, 200, "", out.dump()};
   }
@@ -192,6 +198,16 @@ TEST(ModeratorSite, WhatIsSent) {
   EXPECT_EQ(a.Done().size(), 4u);
 }
 
+TEST(ModeratorSite, ReasonsFitTheServer) {
+  Atlas a;
+  for (const Choice& r : a.List().reasons) {
+    a.Confirm(a.Prepare("suspend", "ann", "1h", r.key.c_str()));
+    const std::string notice = a.Done().back()["user_notice"];
+    EXPECT_TRUE(!notice.empty() && notice.size() <= 48) << notice;
+  }
+  EXPECT_EQ(a.Done().size(), 10u);
+}
+
 TEST(ModeratorSite, OnceAndOnlyWhatWasShown) {
   Atlas a;
   Reply p = a.Prepare("kick");
@@ -308,8 +324,19 @@ TEST(ModeratorSite, History) {
   EXPECT_EQ(i.arena.wins, 30);
   EXPECT_EQ(i.arena.losses, 0);
   EXPECT_EQ(i.combat.level, -1);
-  EXPECT_EQ(i.earlyQuits, -1);
-  EXPECT_EQ(a.Asked("earlyquit/history"), 0);
+  EXPECT_EQ(i.earlyQuits, 3) << "an ordinary moderator sees them, of this guild";
+  EXPECT_EQ(i.earlyQuitGames, 20);
+  const auto quits = [&] {
+    Info now;
+    EXPECT_TRUE(ParseInfo(a.Ask("moderator/info", {{"match_id", "m.node"}, {"user_id", "ann"}}).body, &now));
+    return now.earlyQuits;
+  };
+  a.quitsOf = "bob";
+  EXPECT_EQ(quits(), -1) << "another player's";
+  a.quitsOf = "ann", a.quits = 0;
+  EXPECT_EQ(quits(), -1) << "0 of 0 may mean it could not be read";
+  a.fails["earlyquit/view"] = 403;
+  EXPECT_EQ(quits(), -1);
 
   Atlas b;
   b.fails["enforcement/journals"] = 0;

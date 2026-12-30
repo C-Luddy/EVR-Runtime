@@ -4,7 +4,7 @@
 //   security/manifest     the player's roles in the lobby's guild: who sees the tab
 //   mute/match, match     which match the player is in, who is there, who is muted
 //   enforcement/journals  the guild's kicks and suspensions
-//   player/statistics, earlyquit/history (global operators only)
+//   player/statistics, earlyquit/view
 //   enforcement/kick, enforcement/mute, enforcement/mutes
 // On the EchoVRCE server they go through the website's server (/api/v3/game-moderator, in echovrce-web), which lets only
 // these through and checks the role and the 5 hours of who has the enforcer role alone. Atlas checks the role again.

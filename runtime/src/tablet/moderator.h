@@ -64,7 +64,7 @@ struct Info {
   };
   std::string id;
   Games arena, combat;
-  int earlyQuits = -1;
+  int earlyQuits = -1, earlyQuitGames = 0;  // -1: not known
   bool namesKnown = false, recordsKnown = false;
   std::vector<std::string> names;
   std::vector<Record> records;

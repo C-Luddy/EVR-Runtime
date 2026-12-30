@@ -342,11 +342,12 @@ Reply Site::Info(const std::string& match, const std::string& id) {
   };
   games("arena", "ArenaWins", "ArenaLosses");
   games("combat", "CombatWins", "CombatLosses");
-  if (role.op) {  // Atlas tells nobody else
-    const Reply q = io_.call("earlyquit/history", json{{"user_id", id}}.dump(), kSmall);
-    const json quits = q.ok ? json::parse(q.body, nullptr, false) : json();
-    if (Part(Part(quits, "summary"), "early_quits").is_number()) out["early_quits"] = Whole(quits["summary"], "early_quits");
-  }
+  // This guild's numbers, not "state", which is of all guilds. Atlas says 0 and 0 also when it could not read them.
+  const Reply q = io_.call("earlyquit/view", json{{"group_id", here.guild}, {"target_user_id", id}}.dump(), kSmall);
+  const json quits = q.ok ? json::parse(q.body, nullptr, false) : json();
+  const json& ours = Part(quits, "guild");
+  const std::int64_t quit = Whole(ours, "quits"), finished = Whole(ours, "completions");
+  if (Text(quits, "user_id") == id && quit >= 0 && finished >= 0 && quit + finished > 0) out["early_quits"] = quit, out["early_quit_games"] = quit + finished;
   std::vector<Record> records;
   if (History(here.guild, id, &records)) {
     out["records"] = json::array();

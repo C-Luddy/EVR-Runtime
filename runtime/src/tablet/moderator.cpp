@@ -155,7 +155,7 @@ bool ParseInfo(std::string_view text, Info* out) {
   };
   games("arena", &i.arena);
   games("combat", &i.combat);
-  if (j.find("early_quits") != j.end()) i.earlyQuits = number(j, "early_quits");
+  if (j.find("early_quits") != j.end()) i.earlyQuits = number(j, "early_quits"), i.earlyQuitGames = number(j, "early_quit_games");
   if (const auto names = j.find("names"); names != j.end() && names->is_array()) {
     i.namesKnown = true;
     for (const json& n : *names)
@@ -518,7 +518,7 @@ View Tab::Look(std::uint64_t ms, std::int64_t utc) const {
       };
       const auto level = [](const Info::Games& g) { return g.level < 0 ? std::string("?") : std::to_string(g.level); };
       v.facts = {{"ARENA LEVEL", level(info_.arena)}, {"ARENA WINS", won(info_.arena)}, {"COMBAT LEVEL", level(info_.combat)}, {"COMBAT WINS", won(info_.combat)}};
-      if (info_.earlyQuits >= 0) v.facts.push_back({"EARLY QUITS", std::to_string(info_.earlyQuits)});  // for global operators
+      if (info_.earlyQuits >= 0) v.facts.push_back({"EARLY QUITS", std::to_string(info_.earlyQuits) + (info_.earlyQuitGames > 0 ? " OF " + std::to_string(info_.earlyQuitGames) + " MATCHES" : "")});
       for (std::size_t i = 0; i < info_.names.size(); ++i) v.note += (i == 0 ? "" : ", ") + info_.names[i];
       if (v.note.empty() && info_.namesKnown) v.note = "NONE";
       if (!v.note.empty()) v.noteTitle = "EARLIER NAMES";
