@@ -47,6 +47,10 @@ class Site {
   struct Role {
     bool moderator = false, senior = false, op = false;
   };
+  struct Seen {  // who was in a lobby with the player: still can be muted and suspended after leaving it
+    std::string guild, name, discord;
+    std::int64_t discordSince = 0, at = 0, mutedUntil = 0;
+  };
   struct Here {  // the player's match
     std::string self, match, guild, body;  // body: the match's label
     std::map<std::string, std::int64_t> muted;
@@ -68,6 +72,9 @@ class Site {
   bool History(const std::string& guild, const std::string& id, std::vector<Record>* out);
   bool Fetch(const std::string& guild);
 
+  /// Who is here now is noted; the others of the last hour come back, the latest first.
+  std::vector<std::pair<std::string, Seen>> WhoLeft(const Here& here);
+
   Io io_;
   std::mutex mutex_;  // all below; never held during a call
   std::string roleKey_, nowhereFor_;
@@ -78,6 +85,8 @@ class Site {
   std::uint64_t historyAt_ = 0, failedAt_ = 0;
   bool fetching_ = false;
   Pending pending_;
+  std::string seenBy_;                 // the account that has seen them
+  std::map<std::string, Seen> seen_;   // by user id
   std::uint32_t tokens_ = 0;
 };
 

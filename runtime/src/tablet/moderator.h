@@ -7,8 +7,11 @@
 //     there and what the player may do, and is only shown when it is what was asked for. Its YES comes after kSureMs.
 //   - A press right after a change of the page (kGuardMs) is for what was there before: it does nothing.
 //   - A player keeps the place in the list while the list is up, also when gone.
+//   - Who left the lobby is in a list of their own for an hour: no kick, all else. While the tablet is away the lobby is
+//     looked at every kShownMs for it.
 //   - Whoever was pressed stays the one, by account, whatever happens to the list.
-//   - Closing the tablet, another tab or a question of the game drops everything that is not sent yet.
+//   - Closing the tablet, another tab or a question of the game drops every question that is not sent yet.
+// The tablet goes dark as soon as one looks past it: the page is still there, as it was, for kKeepMs.
 // Streamer mode: the tab is not on the tablet, PROFILE held for kHoldMs opens it, and no history or Discord name is shown.
 #pragma once
 
@@ -28,7 +31,8 @@ struct Player {
   std::int64_t discordSince = 0, lastAt = 0, suspendedUntil = 0, mutedUntil = 0;  // unix seconds, 0: none
   int kicks = 0, suspensions = 0;
   bool self = false, staff = false, noHistory = false;
-  bool gone = false;  // left while the list was up
+  bool gone = false;  // not in the list any more, but it is still up
+  std::int64_t seenAt = 0;  // left the lobby: when last seen in it; 0: is here
 };
 struct Choice {
   std::string key, label;
@@ -39,6 +43,7 @@ struct Lobby {
   bool historyComing = false;
   std::string match, guild;
   std::vector<Player> players;
+  std::vector<Player> left;    // who left in the last hour, the latest first
   std::vector<Choice> reasons, durations, muteDurations;
 };
 /// moderator/lobby's answer. False: not one.
@@ -85,7 +90,7 @@ struct Reply {
 enum class Screen { kClosed, kList, kPlayer, kInfo, kReason, kDuration, kAsk, kSure, kWait, kDone };
 inline bool IsQuestion(Screen s) { return s >= Screen::kAsk; }
 
-enum class Button { kTab, kCard, kPrevious, kNext, kStreamer, kBack, kAction, kInfo, kChoice, kNo, kYes };
+enum class Button { kTab, kCard, kPrevious, kNext, kStreamer, kLeft, kBack, kAction, kInfo, kChoice, kNo, kYes };
 
 /// All that is on the page, in words. Empty text: the part is not there.
 struct View {
@@ -99,8 +104,9 @@ struct View {
   };
   std::vector<Card> cards;         // kList, kCards at most
   std::string pages, hint;         // kList: "1 / 2", and a line below
+  std::string leftText;            // kList: the button of who left
   std::string status;              // kList, kInfo: what is there instead
-  bool previous = false, next = false, streamer = false;
+  bool previous = false, next = false, streamer = false, left = false;  // left: the list is of who left
   std::vector<std::array<std::string, 2>> facts;  // kPlayer, kInfo
   bool info = false;                              // kPlayer: INFO can be pressed
   struct Record {
@@ -124,7 +130,7 @@ struct View {
 class Tab {
  public:
   static constexpr std::uint64_t kGuardMs = 400, kSureMs = 1500, kSureLastsMs = 45000, kAnswerMs = 30000, kHoldMs = 1500;
-  static constexpr std::uint64_t kOpenMs = 5000, kShownMs = 30000, kFreshMs = 10000;
+  static constexpr std::uint64_t kOpenMs = 5000, kShownMs = 30000, kFreshMs = 10000, kKeepMs = 60000;
 
   /// Another lobby: nothing that was known holds.
   void Reset();
@@ -150,9 +156,12 @@ class Tab {
  private:
   void Go(Screen s, std::uint64_t ms);
   void Close();
+  void Drop();
   void Queue(const char* rpc, std::string json, std::uint64_t ms, std::uint32_t* number);
   void Show(const Lobby& lobby);
   void Sort();
+  std::vector<Player>& Listed() { return left_ ? lobby_.left : lobby_.players; }
+  void List(std::uint64_t ms);
   void Finish(std::string says, std::string detail, std::uint64_t ms);
   const std::vector<Choice>& Durations() const { return action_ == Action::kMute ? lobby_.muteDurations : lobby_.durations; }
   Action Deed(unsigned index) const { return index == 1 && chosen_.mutedUntil != 0 ? Action::kUnmute : static_cast<Action>(index); }
@@ -162,11 +171,14 @@ class Tab {
   bool up_ = false, known_ = false, streamer_ = false;
   Screen screen_ = Screen::kClosed;
   std::uint64_t since_ = 0;                // the screen's start
+  std::uint64_t away_ = 0;                 // when the tablet went
   std::uint64_t down_ = 0;                 // PROFILE goes down
   Lobby lobby_;
   bool loaded_ = false;                    // the list has come since the tab was opened
   bool trouble_ = false;                   // the last list did not come
   unsigned page_ = 0;
+  bool left_ = false;                      // the list is of who left
+  bool moderator_ = false;                 // was one a moment ago, in this lobby or the last
   Player chosen_;
   Action action_ = Action::kKick;
   Choice reason_, duration_;

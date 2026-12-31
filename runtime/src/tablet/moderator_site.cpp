@@ -11,6 +11,8 @@ using nlohmann::json;
 
 constexpr std::size_t kSmall = 256u * 1024u, kHistoryMost = 24u << 20;
 constexpr std::uint64_t kRoleMs = 60000, kNowhereMs = 600000, kHistoryMs = 600000, kRetryMs = 60000, kPendingMs = 60000;
+constexpr std::int64_t kLeftSeconds = 3600;  // who left is remembered so long
+constexpr std::size_t kLeftMost = 40;
 constexpr std::int64_t kKickMost = 60;  // a suspension this short is a kick, and is counted as one
 
 struct Reason {
@@ -199,6 +201,33 @@ bool Site::Where(Here* here, Reply* bad) {
   return true;
 }
 
+std::vector<std::pair<std::string, Site::Seen>> Site::WhoLeft(const Here& here) {
+  const json label = json::parse(here.body, nullptr, false);
+  const std::int64_t now = io_.utc();
+  std::vector<std::pair<std::string, Seen>> left;
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (seenBy_ != here.self) seenBy_ = here.self, seen_.clear();
+  if (Part(label, "players").is_array())
+    for (const json& p : label["players"]) {
+      if (!p.is_object() || Yes(p, "is_reservation")) continue;
+      const std::string id = Text(p, "user_id");
+      if (id.empty() || id == here.self) continue;
+      const auto m = here.muted.find(id);
+      seen_[id] = {here.guild, NameOf(p), Text(p, "username"), DiscordSince(Text(p, "discord_id")), now, m != here.muted.end() ? m->second : 0};
+    }
+  for (auto it = seen_.begin(); it != seen_.end();) {
+    if (now - it->second.at > kLeftSeconds) {
+      it = seen_.erase(it);
+      continue;
+    }
+    if (it->second.guild == here.guild && Person(label, it->first) == nullptr) left.push_back(*it);
+    ++it;
+  }
+  std::stable_sort(left.begin(), left.end(), [](const auto& a, const auto& b) { return a.second.at > b.second.at; });
+  if (left.size() > kLeftMost) left.resize(kLeftMost);
+  return left;
+}
+
 Reply Site::Lobby(bool open) {
   const json no{{"moderator", false}};
   const std::string self = AccountOf(io_.token());
@@ -223,9 +252,23 @@ Reply Site::Lobby(bool open) {
     wanted_ = open ? here.guild : "";
     coming = !known && (failedAt_ == 0 || io_.ms() - failedAt_ >= kRetryMs || fetching_);
   }
-  json players = json::array();
+  json players = json::array(), left = json::array();
   const json label = json::parse(here.body, nullptr, false);
   const std::int64_t now = io_.utc();
+  const auto past = [&](const std::string& id, json* one) {
+    if (!known) (*one)["no_history"] = true;
+    int kicks = 0, suspensions = 0;
+    std::int64_t until = 0;
+    if (const auto records = history.find(id); records != history.end()) {
+      for (const Record& r : records->second) {
+        (r.until - r.at <= kKickMost ? kicks : suspensions)++;
+        if (r.until - r.at > kKickMost && r.until > now) until = std::max(until, r.until);
+      }
+      if (!records->second.empty()) (*one)["last_reason"] = records->second.front().reason, (*one)["last_at"] = records->second.front().at;
+    }
+    (*one)["kicks"] = kicks, (*one)["suspensions"] = suspensions;
+    if (until != 0) (*one)["suspended_until"] = until;
+  };
   if (Part(label, "players").is_array())
     for (const json& p : label["players"]) {
       if (!p.is_object() || Yes(p, "is_reservation") || Text(p, "user_id").empty()) continue;
@@ -234,21 +277,15 @@ Reply Site::Lobby(bool open) {
       one["discord_created_at"] = DiscordSince(Text(p, "discord_id"));
       one["self"] = id == self;
       if (const auto m = here.muted.find(id); m != here.muted.end()) one["muted_until"] = m->second;
-      if (!known) one["no_history"] = true;
-      int kicks = 0, suspensions = 0;
-      std::int64_t until = 0;
-      const auto records = history.find(id);
-      if (records != history.end()) {
-        for (const Record& r : records->second) {
-          (r.until - r.at <= kKickMost ? kicks : suspensions)++;
-          if (r.until - r.at > kKickMost && r.until > now) until = std::max(until, r.until);
-        }
-        if (!records->second.empty()) one["last_reason"] = records->second.front().reason, one["last_at"] = records->second.front().at;
-      }
-      one["kicks"] = kicks, one["suspensions"] = suspensions;
-      if (until != 0) one["suspended_until"] = until;
+      past(id, &one);
       players.push_back(std::move(one));
     }
+  for (const auto& [id, s] : WhoLeft(here)) {
+    json one{{"user_id", id}, {"name", s.name}, {"discord", s.discord}, {"discord_created_at", s.discordSince}, {"seen_at", s.at}};
+    if (s.mutedUntil > now) one["muted_until"] = s.mutedUntil;
+    past(id, &one);
+    left.push_back(std::move(one));
+  }
   json reasons = json::array(), lengths = json::array(), muteLengths = json::array();
   for (const Reason& r : kReasons) reasons.push_back({{"key", r.key}, {"label", r.label}});
   for (const Length& l : kLengths) {
@@ -262,6 +299,7 @@ Reply Site::Lobby(bool open) {
                {"private", Text(label, "lobby_type") == "private"},
                {"history_coming", coming},
                {"players", players},
+               {"left", left},
                {"reasons", reasons},
                {"durations", lengths},
                {"mute_durations", muteLengths}});
@@ -389,8 +427,14 @@ Reply Site::Prepare(const std::string& text) {
   p.guild = here.guild;
   const json label = json::parse(here.body, nullptr, false);
   const json* const person = Person(label, p.id);
-  if (person == nullptr) return No("player_left");
-  const std::string name = NameOf(*person);
+  std::string name = person != nullptr ? NameOf(*person) : "";
+  if (person == nullptr) {
+    // Who left cannot be kicked, but muted and suspended: Atlas goes by the account.
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = seen_.find(p.id);
+    if (kick || seenBy_ != here.self || it == seen_.end() || it->second.guild != p.guild) return No("player_left");
+    name = it->second.name;
+  }
   if (mute || unmute) {
     const Reply r = io_.call("enforcement/mutes", json{{"group_id", p.guild}, {"target_user_id", p.id}}.dump(), kSmall);
     const json m = json::parse(r.body, nullptr, false);
@@ -451,6 +495,10 @@ Reply Site::Confirm(const std::string& text) {
   if (!a.is_object()) return {false, 500, "failed", ""};
   const std::int64_t now = io_.utc(), until = Whole(a, "suspension_expiry");
   const bool done = mute || unmute ? Part(a, "muted").is_boolean() && Yes(a, "muted") == mute : Yes(a, "success");
+  if (done && (mute || unmute)) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (const auto it = seen_.find(p.id); it != seen_.end()) it->second.mutedUntil = mute ? std::max<std::int64_t>(Whole(a, "expires_at"), now + 60) : 0;
+  }
   if (done && !mute && !unmute) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (historyOf_ == p.guild) {

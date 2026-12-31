@@ -307,7 +307,7 @@ TEST(ModeratorTab, ClosingDropsEverything) {
     p.Press(Button::kYes);
     p.Run(2000);
     ASSERT_TRUE(p.Look().yes);
-    if (how == 0) p.Run(0, false), p.Run();                          // the tablet goes, and comes back
+    if (how == 0) p.Run(0, false), p.Run(61000);                     // the tablet goes, and comes back much later
     if (how == 1) p.tab.StockTab(true, false, p.ms);                 // another tab
     if (how == 2) p.tab.Reset(), p.Run();                            // another lobby
     EXPECT_EQ(p.Look().screen, Screen::kClosed) << how;
@@ -317,6 +317,102 @@ TEST(ModeratorTab, ClosingDropsEverything) {
     EXPECT_EQ(p.Look().screen, Screen::kList) << how;
     EXPECT_EQ(p.Sent("moderator/confirm"), 0u) << how;
   }
+}
+
+json Crowd(int n) {
+  std::vector<json> all;
+  for (int i = 0; i < n; ++i) all.push_back(Person("p" + std::to_string(i), "Player" + std::to_string(10 + i)));
+  return Room("m1", all);
+}
+
+/// The tablet is dark whenever one looks past it.
+TEST(ModeratorTab, ALookAwayChangesNothing) {
+  Play p;
+  p.room = Crowd(12);
+  p.Open();
+  p.Press(Button::kNext);
+  ASSERT_EQ(p.Look().pages, "2 / 2");
+  for (std::uint64_t away : {50, 9000, 20000, 59000}) {
+    p.Run(100, false);
+    EXPECT_FALSE(p.Look().tab);
+    p.tab.Press(Button::kCard, 0, p.ms);
+    p.answers = false;
+    p.Run(away);
+    p.answers = true;
+    EXPECT_EQ(p.Look().screen, Screen::kList) << away;
+    EXPECT_TRUE(p.Look().tab) << "not only once Atlas has answered again";
+    EXPECT_EQ(p.Look().pages, "2 / 2") << away;
+    p.Run(31000);
+  }
+  p.Press(Button::kCard, 0), p.Press(Button::kAction, 2);
+  p.Run(100, false), p.Run(5000);
+  EXPECT_EQ(p.Look().screen, Screen::kReason);
+  p.Press(Button::kChoice, 0), p.Press(Button::kChoice, 1);
+  ASSERT_EQ(p.Look().screen, Screen::kAsk);
+  p.Run(100, false), p.Run(5000);
+  EXPECT_EQ(p.Look().screen, Screen::kPlayer) << "a question is asked again";
+  p.Run(100, false), p.Run(61000);
+  EXPECT_EQ(p.Look().screen, Screen::kClosed);
+  EXPECT_TRUE(p.asked.empty());
+}
+
+TEST(ModeratorTab, WhoLeft) {
+  Play p;
+  p.room["left"] = json::array();
+  p.Open();
+  EXPECT_EQ(p.Look().leftText, "WHO LEFT");
+  p.Press(Button::kLeft);
+  EXPECT_EQ(p.Look().status, "NOBODY LEFT IN THE LAST HOUR");
+  EXPECT_TRUE(p.Look().left);
+  json dan = Person("4", "Dan"), eve = Person("5", "Eve");
+  dan["seen_at"] = kNow - 300, dan["suspensions"] = 1, eve["seen_at"] = kNow - 20;
+  p.room["left"] = {dan};
+  p.Run(6000);
+  EXPECT_EQ(p.Look().leftText, "WHO LEFT (1)");
+  p.room["left"] = {eve, dan};
+  p.Run(6000);
+  View v = p.Look();
+  ASSERT_EQ(v.cards.size(), 2u);
+  EXPECT_EQ(v.cards[0].name, "Dan") << "nobody moves under the finger";
+  EXPECT_EQ(v.cards[0].line, "5 MIN AGO, 1 SUSPENSION");
+  EXPECT_EQ(v.cards[1].line, "1 MIN AGO");
+  p.Press(Button::kCard, 0);
+  v = p.Look();
+  EXPECT_EQ(v.title, "Dan");
+  EXPECT_FALSE(v.deeds[0].can) << "nobody to kick";
+  EXPECT_TRUE(v.deeds[1].can && v.deeds[2].can && v.info);
+  p.Press(Button::kAction, 0);
+  EXPECT_EQ(p.Look().screen, Screen::kPlayer);
+  p.room["players"].push_back(Person("4", "Dan")), p.room["left"] = {eve};
+  p.Run(6000);
+  EXPECT_TRUE(p.Look().deeds[0].can) << "is back";
+  p.room["players"].erase(3), p.room["left"] = {eve, dan};
+  p.Run(6000);
+  p.Press(Button::kAction, 2), p.Press(Button::kChoice, 0), p.Press(Button::kChoice, 1);
+  for (const json& one : {dan}) p.room["players"].push_back(one);  // the stand-in finds names there
+  p.Press(Button::kYes), p.Press(Button::kYes);
+  EXPECT_EQ(p.Sent("moderator/confirm"), 1u);
+  EXPECT_EQ(p.Look().ask, "IS SUSPENDED");
+  p.tab.StockTab(true, false, p.ms);
+  p.Press(Button::kTab);
+  EXPECT_FALSE(p.Look().left) << "the tab opens with who is here";
+}
+
+TEST(ModeratorTab, WhoIsHereIsNotedWhileTheTabletIsAway) {
+  const auto lists = [](bool moderator) {
+    Play p;
+    p.room["moderator"] = moderator;
+    p.Run();
+    int n = 0;
+    for (int i = 0; i < 60; ++i) {
+      p.ms += 5000;
+      p.tab.Step(false, p.ms);
+      for (Call c; p.tab.Take(&c, p.ms); ++n) p.tab.Answer(c.number, Play::Fine(p.room), p.ms);
+    }
+    return n;
+  };
+  EXPECT_EQ(lists(true), 10) << "every half a minute";
+  EXPECT_EQ(lists(false), 0) << "nothing for all other players";
 }
 
 TEST(ModeratorTab, AnAnswerThatComesTooLateDoesNothing) {
@@ -586,9 +682,9 @@ TEST(ModeratorPage, WhatCanBePressedIsApart) {
   p.Run();
   EXPECT_EQ(check(p), 1u) << "the tab";
   p.Press(Button::kTab);
-  EXPECT_EQ(check(p), 1u + 8 + 2);
-  p.Press(Button::kNext);
   EXPECT_EQ(check(p), 1u + 8 + 3);
+  p.Press(Button::kNext);
+  EXPECT_EQ(check(p), 1u + 8 + 4);
   p.Press(Button::kCard, 3);
   EXPECT_EQ(check(p), 1u + 1 + 4);
   p.Press(Button::kInfo);
@@ -782,13 +878,43 @@ TEST(ModeratorTablet, ClosingGivesTheGamesPageBack) {
   EXPECT_TRUE(t.Shown("MOD"));
 
   ASSERT_TRUE(t.Press(Button::kTab));
-  t.Up(false), t.Frame();
+  // The game asks something of its own: its boxes are off, but the tablet is there.
+  for (std::size_t i = 0; i < t.all; ++i) t.reasons[i] |= 1;
+  t.Frame();
   for (const auto& [name, on] : t.on) EXPECT_FALSE(on);
   EXPECT_EQ(t.Alpha(0), 1.0f);
   for (std::size_t i = t.all - Boxes().size(); i < t.all; ++i) EXPECT_NE(t.reasons[i], 0);
-  const std::size_t calls = t.calls.size();
-  for (int i = 0; i < 100; ++i) t.Frame(1000);
-  EXPECT_EQ(t.calls.size(), calls);
+}
+
+/// One looks past the tablet and back: the page stays as it was, and the game's own never comes through.
+TEST(ModeratorTablet, ALookAway) {
+  Tablet t;
+  t.Up(true), t.Frame(), t.Reply(kRoom);
+  ASSERT_TRUE(t.Press(Button::kTab));
+  t.Reply(kRoom);
+  const int shows = t.shows;
+  t.Up(false);
+  for (int i = 0; i < 50; ++i) {
+    t.Frame();
+    ASSERT_TRUE(t.Shown("Bob"));
+    ASSERT_EQ(t.Alpha(0) + t.Alpha(1) + t.Alpha(2) + t.Alpha(3), 0);
+    for (std::size_t b = t.all - Boxes().size(); b < t.all; ++b) ASSERT_NE(t.reasons[b], 0);
+  }
+  EXPECT_EQ(t.shows, shows);
+  // Meanwhile the game lights its tab and shows its page.
+  t.Alpha(1) = 0.75f, t.lit.insert(0x05a501ed6f664219ULL);
+  t.Up(true), t.Frame();
+  EXPECT_TRUE(t.Shown("Bob"));
+  EXPECT_EQ(t.Alpha(1), 0);
+  EXPECT_TRUE(t.lit.empty());
+  EXPECT_EQ(t.reasons[0], 0x4000);
+  EXPECT_TRUE(t.Press(Button::kCard, 0));
+
+  t.Up(false);
+  for (int i = 0; i < 70; ++i) t.Frame(1000);
+  for (const auto& [name, on] : t.on) EXPECT_FALSE(on) << "gone for long: closed";
+  EXPECT_EQ(t.Alpha(1), 0.75f);
+  EXPECT_EQ(t.lit.size(), 4u);
 }
 
 TEST(ModeratorTablet, NotAModerator) {

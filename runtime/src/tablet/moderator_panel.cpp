@@ -27,7 +27,7 @@ using evr_volume::Canvas;
 constexpr std::size_t kSpace = 0x80, kResource = 0xD0, kHandles = 0xE0, kSlots = 0xF0, kReasons = 0xF8, kCount = 0x10A, kInstances = 0x110;
 constexpr std::size_t kInstance = 400, kResourceCount = 0x30;
 constexpr std::size_t kRow = 296, kRowActor = 8;
-constexpr std::uint16_t kByScript = 0x1, kByUs = 0x4000;  // why a box is off; VOLUME's is 0x8000
+constexpr std::uint16_t kByScript = 0x1, kOutOfSight = 0x2, kByUs = 0x4000;  // why a box is off; VOLUME's is 0x8000
 constexpr std::size_t kAlpha = 0x358;                     // CUICanvasInstance
 
 constexpr std::uint64_t kDown = evr::Symbol64("delegate_OnFullyDepressed"), kRelease = evr::Symbol64("delegate_OnRelease");
@@ -61,6 +61,7 @@ void* g_owner = nullptr;
 Drawn g_drawn;                // what is on the page
 std::uint64_t g_looked = 0;
 bool g_covered = false;       // the game's page is out of sight
+bool g_dark = false;          // the whole tablet was, and our page stayed on it
 float g_alpha[std::size(kUnder)] = {};
 
 void Say(unsigned bit, const char* line) {  // once
@@ -140,7 +141,7 @@ void SetBoxes(void* buttons, const Found& f, const std::vector<char>& live, bool
 }
 
 /// The game's page out of sight, at every frame: it may change what it shows meanwhile. Or back as it was.
-void Cover(void* space, const Canvas& root, bool cover) {
+void Cover(void* space, const Canvas& root, bool cover, bool again) {
   if (!cover && !g_covered) return;
   const evr_volume::Platform& game = evr_volume::g_platform;
   Canvas profile;
@@ -162,7 +163,7 @@ void Cover(void* space, const Canvas& root, bool cover) {
       g_platform.alpha(canvas, g_alpha[i]);
     }
   }
-  if (cover != g_covered)
+  if (cover != g_covered || again)
     for (std::uint64_t e : kLitTabs) game.show(root, e, !cover);
   g_covered = cover;
 }
@@ -183,11 +184,20 @@ void Update(void* buttons) {
   // The game switches its tabs off while the tablet is away, and while it asks something of its own.
   bool up = std::any_of(std::begin(f.tabs), std::end(f.tabs), [](const Found::One& o) { return o.reasons == 0; });
   const std::uint64_t ms = game.now();
+  if (!up) {
+    std::vector<Call> calls;
+    {
+      std::lock_guard<std::mutex> lock(g_mutex);
+      g_tab.Step(false, ms);
+      for (Call c; g_tab.Take(&c, ms);) calls.push_back(std::move(c));
+    }
+    for (const Call& c : calls) g_platform.send(c);
+  }
   if (g_owner != buttons) {
     if (!up) return SetBoxes(buttons, f, {}, false);
     g_owner = buttons;
     g_drawn = {};
-    g_covered = false;
+    g_covered = g_dark = false;
     std::lock_guard<std::mutex> lock(g_mutex);
     g_tab.Reset();
     g_dirty = true;
@@ -196,8 +206,15 @@ void Update(void* buttons) {
   bool busy = up || g_covered;
   {
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!up) g_tab.Step(false, ms);
+    // One looks past the tablet: it is dark until one looks again, and our page stays on it. Taken off now, the game's
+    // would be seen while it fades.
+    const bool dark = !up && std::all_of(std::begin(f.tabs), std::end(f.tabs), [](const Found::One& o) { return (o.reasons & kOutOfSight) != 0; });
+    if (dark && shown && g_covered && g_tab.Open()) g_dark = true;
+    else if (!up) g_dark = false;
   }
+  if (!up && g_dark) return SetBoxes(buttons, f, {}, true);
+  const bool again = g_dark;  // the game may have changed the page meanwhile
+  g_dark = false;
   if (!busy && !shown) return SetBoxes(buttons, f, {}, false);
 
   void* const space = At<void*>(buttons, kSpace);
@@ -220,7 +237,7 @@ void Update(void* buttons) {
     if (up) g_tab.Step(true, ms);
     for (Call c; g_tab.Take(&c, ms);) calls.push_back(std::move(c));
     open = g_tab.Shown() != Screen::kClosed;
-    look = g_dirty || !shown || !up || ms - g_looked >= 100;
+    look = g_dirty || again || !shown || !up || ms - g_looked >= 100;
     g_dirty = false;
     if (look) view = g_tab.Look(ms, g_platform.utc());
   }
@@ -244,12 +261,12 @@ void Update(void* buttons) {
         now.text[i] = g_drawn.text[i];  // not written while it is hidden
         continue;
       }
-      if (parts[i].type == nevr_ui_canvas::kText && now.text[i] != g_drawn.text[i]) game.text(root, parts[i].name, now.text[i].c_str());
-      if (g_drawn.on[i] == 0) game.show(root, parts[i].name, true);
+      if (parts[i].type == nevr_ui_canvas::kText && (again || now.text[i] != g_drawn.text[i])) game.text(root, parts[i].name, now.text[i].c_str());
+      if (again || g_drawn.on[i] == 0) game.show(root, parts[i].name, true);
     }
     g_drawn = std::move(now);
   }
-  Cover(space, root, open);
+  Cover(space, root, open, again);
   SetBoxes(buttons, f, up ? g_drawn.live : std::vector<char>{}, open);
   if (!up) g_drawn = {};  // all is hidden: nothing to do until the tablet is back
 }
@@ -346,7 +363,7 @@ void ResetForTest() {
   g_owner = nullptr;
   g_drawn = {};
   g_looked = 0;
-  g_covered = false;
+  g_covered = g_dark = false;
   g_dirty = false;
   g_platform = {};
 }

@@ -40,7 +40,7 @@ struct Layout {
   struct Card {
     int back, blue, orange, none, name, line, warn, muted, gone;
   } cards[kCards];
-  int streamerOff, streamerOn, streamerText, previous[2], next[2], pages, hint, status, sideStatus;
+  int streamerOff, streamerOn, streamerText, leftOff, leftOn, leftText, previous[2], next[2], pages, hint, status, sideStatus;
   int factName[kFacts], factText[kFacts], noteTitle, note[2];
   struct Deed {
     int back, strip, icon, label, line, dim;
@@ -127,11 +127,15 @@ struct Layout {
       c.gone = Plate(all, kDim);
       Touch(all, Button::kCard, i);
     }
-    const Rect toggle{28, 556, 493, 632}, before{505, 556, 605, 632}, after{870, 556, 970, 632};
+    const Rect toggle{28, 556, 255, 632}, gone{267, 556, 493, 632}, before{505, 556, 605, 632}, after{870, 556, 970, 632};
     streamerOff = Plate(toggle, kCard);
     streamerOn = Plate(toggle, kTealDark);
-    streamerText = Text(toggle, 28, kText, 23, 0.5f);
+    streamerText = Text(toggle, 24, kText, 23, 0.5f);
     Touch(toggle, Button::kStreamer);
+    leftOff = Plate(gone, kCard);
+    leftOn = Plate(gone, kTealDark);
+    leftText = Text(gone, 24, kText, 23, 0.5f);
+    Touch(gone, Button::kLeft);
     previous[0] = Plate(before, kCard);
     previous[1] = Text(before, 44, kText, 7, 0.5f, "<");
     Touch(before, Button::kPrevious);
@@ -291,8 +295,11 @@ Drawn Draw(const View& v) {
         if (!c.gone) live(Button::kCard, i);
       }
       show(v.streamer ? l.streamerOn : l.streamerOff);
-      say(l.streamerText, v.streamer ? "STREAMER MODE: ON" : "STREAMER MODE: OFF");
+      say(l.streamerText, v.streamer ? "STREAMER: ON" : "STREAMER: OFF");
       live(Button::kStreamer);
+      show(v.left ? l.leftOn : l.leftOff);
+      say(l.leftText, v.leftText);
+      live(Button::kLeft);
       if (v.previous) show(l.previous[0]), show(l.previous[1]), live(Button::kPrevious);
       if (v.next) show(l.next[0]), show(l.next[1]), live(Button::kNext);
       say(l.pages, v.pages);

@@ -470,11 +470,11 @@ void S_SetJoinableInternal(void*, std::uint32_t joinable) {
   Queue(g_party.SetLocked(joinable == 0), joinable != 0 ? "unlock" : "lock");
 }
 
-// SendInvite and the invite UI's target: a friend's id from the FriendId slot (Symbol64 of their Nakama user id), or the
+// SendInvite and the invite UI's target: a friend's id from the FriendId slot (Roster::GameIdAt), or the
 // account number of a player in the lobby who is no friend.
 void InviteFriend(std::uint64_t target) {
   const auto friends = evr_social::Friends();
-  const evr_social::Friend* f = friends->Find(target);
+  const evr_social::Friend* f = friends->FindGameId(target);
   std::lock_guard<std::mutex> lock(g_mutex);
   EnsureSelf();
   if (g_party.Self() == 0) {
@@ -744,9 +744,7 @@ std::uint32_t S_FriendOffline(void*) {
   return friends->Count() - friends->Online();
 }
 std::uint64_t* S_FriendId(void*, std::uint64_t* out, std::uint32_t index) {
-  std::uint64_t id = 0;
-  evr_social::Friends()->IdAt(index, &id);
-  if (out != nullptr) *out = id;
+  if (out != nullptr) *out = evr_social::Friends()->GameIdAt(index);
   return out;
 }
 // The game may keep the pointer after the friend is gone.

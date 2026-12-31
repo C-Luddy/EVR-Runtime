@@ -44,6 +44,9 @@ std::string Upper(std::string s) {
   return s;
 }
 
+/// Short: a card has more to say.
+std::string Ago(std::int64_t seconds) { return std::to_string(std::clamp<std::int64_t>(seconds / 60, 1, 99)) + " MIN AGO"; }
+
 std::string Count(int n, const char* one) { return std::to_string(n) + " " + one + (n == 1 ? "" : "S"); }
 
 /// What Atlas refused, for the page.
@@ -90,6 +93,39 @@ std::string Span(std::int64_t seconds) {
   return "1 MINUTE";
 }
 
+namespace {
+/// Nobody twice. False: not a list of players.
+bool People(const json& j, const char* key, std::vector<Player>* to) {
+  const auto players = j.find(key);
+  if (players == j.end()) return true;
+  if (!players->is_array()) return false;
+  for (const json& p : *players) {
+    if (!p.is_object()) return false;
+    Player one;
+    one.id = Text(p, "user_id");
+    one.name = Plain(Text(p, "name"), 24);
+    if (one.id.empty()) return false;
+    if (one.name.empty()) one.name = "NO NAME";
+    one.discord = Plain(Text(p, "discord"), 24);
+    one.team = Text(p, "team");
+    one.lastReason = Plain(Text(p, "last_reason"), 48);
+    one.discordSince = Whole(p, "discord_created_at");
+    one.lastAt = Whole(p, "last_at");
+    one.suspendedUntil = Whole(p, "suspended_until");
+    one.mutedUntil = Whole(p, "muted_until");
+    one.seenAt = Whole(p, "seen_at");
+    one.kicks = static_cast<int>(std::clamp<std::int64_t>(Whole(p, "kicks"), 0, 9999));
+    one.suspensions = static_cast<int>(std::clamp<std::int64_t>(Whole(p, "suspensions"), 0, 9999));
+    one.self = Yes(p, "self");
+    one.staff = Yes(p, "staff");
+    one.noHistory = Yes(p, "no_history");
+    const bool twice = std::any_of(to->begin(), to->end(), [&](const Player& o) { return o.id == one.id; });
+    if (!twice) to->push_back(std::move(one));
+  }
+  return true;
+}
+}  // namespace
+
 bool ParseLobby(std::string_view text, Lobby* out) {
   const json j = json::parse(text, nullptr, false);
   if (!j.is_object() || j.find("moderator") == j.end() || !j["moderator"].is_boolean()) return false;
@@ -103,31 +139,7 @@ bool ParseLobby(std::string_view text, Lobby* out) {
     l.muteDurations = Choices(j, "mute_durations", kChoices);
     l.closed = Yes(j, "private");
     l.historyComing = Yes(j, "history_coming");
-    const auto players = j.find("players");
-    if (l.match.empty() || (players != j.end() && !players->is_array())) return false;
-    if (players != j.end())
-      for (const json& p : *players) {
-        if (!p.is_object()) return false;
-        Player one;
-        one.id = Text(p, "user_id");
-        one.name = Plain(Text(p, "name"), 24);
-        if (one.id.empty()) return false;
-        if (one.name.empty()) one.name = "NO NAME";
-        one.discord = Plain(Text(p, "discord"), 24);
-        one.team = Text(p, "team");
-        one.lastReason = Plain(Text(p, "last_reason"), 48);
-        one.discordSince = Whole(p, "discord_created_at");
-        one.lastAt = Whole(p, "last_at");
-        one.suspendedUntil = Whole(p, "suspended_until");
-        one.mutedUntil = Whole(p, "muted_until");
-        one.kicks = static_cast<int>(std::clamp<std::int64_t>(Whole(p, "kicks"), 0, 9999));
-        one.suspensions = static_cast<int>(std::clamp<std::int64_t>(Whole(p, "suspensions"), 0, 9999));
-        one.self = Yes(p, "self");
-        one.staff = Yes(p, "staff");
-        one.noHistory = Yes(p, "no_history");
-        const bool twice = std::any_of(l.players.begin(), l.players.end(), [&](const Player& o) { return o.id == one.id; });
-        if (!twice) l.players.push_back(std::move(one));
-      }
+    if (l.match.empty() || !People(j, "players", &l.players) || !People(j, "left", &l.left)) return false;
   }
   *out = std::move(l);
   return true;
@@ -172,9 +184,11 @@ bool ParseInfo(std::string_view text, Info* out) {
 
 void Tab::Reset() {
   const bool streamer = streamer_;
+  const bool moderator = moderator_;
   const std::uint32_t numbers = numbers_;  // an answer that is still on its way finds nobody
   *this = Tab();
   streamer_ = streamer;
+  moderator_ = moderator;
   numbers_ = numbers;
 }
 
@@ -193,12 +207,27 @@ void Tab::Close() {
   calls_.erase(std::remove_if(calls_.begin(), calls_.end(), [](const Call& c) { return c.rpc != "moderator/lobby"; }), calls_.end());
 }
 
+/// The tablet goes away: a question that is not sent yet is not there when it is back.
+void Tab::Drop() {
+  if (screen_ != Screen::kAsk && screen_ != Screen::kSure) return;
+  screen_ = Screen::kPlayer;
+  act_ = 0;
+  ready_ = false;
+  prepared_ = {};
+  calls_.erase(std::remove_if(calls_.begin(), calls_.end(), [](const Call& c) { return c.rpc == "moderator/prepare"; }), calls_.end());
+}
+
 void Tab::Step(bool up, std::uint64_t ms) {
+  if (!up && up_) down_ = 0, away_ = ms, Drop();
+  if (!up_ && ms - away_ > kKeepMs) Close();
   if (up && !up_) {
+    since_ = ms;  // a finger that was there already presses nothing
     // The tablet may have been away for a match or two: only a fresh answer shows the tab.
-    if (answered_ == 0 || ms - answered_ > kFreshMs) known_ = false, wait_ = 0;
+    if (answered_ == 0 || ms - answered_ > kFreshMs) {
+      wait_ = 0;
+      if (!Open() || ms - away_ > kKeepMs) known_ = false;
+    }
   }
-  if (!up && up_) down_ = 0, Close();
   up_ = up;
   if (screen_ == Screen::kSure && ready_ && ms - readyAt_ > kSureLastsMs) Finish("TOO LATE. TRY AGAIN", "NOTHING WAS DONE", ms);
   if (act_ != 0 && ms - actAt_ > kAnswerMs) {
@@ -217,6 +246,11 @@ void Tab::Queue(const char* rpc, std::string body, std::uint64_t ms, std::uint32
 }
 
 bool Tab::Take(Call* call, std::uint64_t ms) {
+  // The tablet is away: only who is here is noted, for the list of who left.
+  if (!up_ && moderator_ && list_ == 0 && ms - asked_ >= kShownMs) {
+    asked_ = ms;
+    Queue("moderator/lobby", "{}", ms, &list_);
+  }
   if (up_ && list_ == 0) {
     const std::uint64_t every = Open() ? kOpenMs : wait_;
     if (wait_ == 0 || ms - asked_ >= every) {
@@ -245,6 +279,8 @@ void Tab::Answer(std::uint32_t number, const Reply& r, std::uint64_t ms) {
     trouble_ = false;
     answered_ = ms;
     known_ = lobby.moderator;
+    // Between two lobbies one is in none: that is not the end of it.
+    moderator_ = known_ || (moderator_ && refused_ < 4);
     if (!known_) {
       // At first Atlas may not have us in the lobby yet.
       wait_ = refused_++ < 3 ? 10000 : 60000;
@@ -305,33 +341,35 @@ void Tab::Finish(std::string says, std::string detail, std::uint64_t ms) {
 
 void Tab::Show(const Lobby& lobby) {
   const bool other = lobby.match != lobby_.match;
-  std::vector<Player> was = std::move(lobby_.players);
+  std::vector<Player> was = std::move(Listed());
   lobby_ = lobby;
-  if (loaded_ && !other && screen_ == Screen::kList) {
+  const bool keep = loaded_ && !other && screen_ == Screen::kList;
+  if (!keep || left_) Sort();
+  if (keep) {
     // Everyone keeps the place.
+    std::vector<Player>& all = Listed();
     std::vector<Player> now;
     for (Player& old : was) {
-      const auto it = std::find_if(lobby_.players.begin(), lobby_.players.end(), [&](const Player& p) { return p.id == old.id; });
-      if (it != lobby_.players.end()) {
+      const auto it = std::find_if(all.begin(), all.end(), [&](const Player& p) { return p.id == old.id; });
+      if (it != all.end()) {
         now.push_back(*it);
       } else {
         old.gone = true;
         now.push_back(std::move(old));
       }
     }
-    for (const Player& p : lobby_.players)
+    for (const Player& p : all)
       if (std::none_of(now.begin(), now.end(), [&](const Player& o) { return o.id == p.id; })) now.push_back(p);
-    lobby_.players = std::move(now);
-  } else {
-    Sort();
+    all = std::move(now);
   }
   loaded_ = true;
   if (screen_ != Screen::kClosed && screen_ != Screen::kList && !IsQuestion(screen_)) {
-    const auto it = std::find_if(lobby_.players.begin(), lobby_.players.end(), [&](const Player& p) { return p.id == chosen_.id; });
-    if (it != lobby_.players.end() && !other) chosen_ = *it;
-    else chosen_.gone = true;
+    chosen_.gone = true;
+    for (const auto* list : {&lobby_.left, &lobby_.players})
+      for (const Player& p : *list)
+        if (p.id == chosen_.id && !other) chosen_ = p;
   }
-  const unsigned last = lobby_.players.empty() ? 0 : static_cast<unsigned>((lobby_.players.size() - 1) / kCards);
+  const unsigned last = Listed().empty() ? 0 : static_cast<unsigned>((Listed().size() - 1) / kCards);
   page_ = std::min(page_, last);
 }
 
@@ -343,10 +381,20 @@ void Tab::Sort() {
     return std::pair(p.self ? 9 : team == 0 ? 3 : team, Upper(p.name));
   };
   std::stable_sort(all.begin(), all.end(), [&](const Player& a, const Player& b) { return rank(a) < rank(b); });
+  auto& left = lobby_.left;
+  left.erase(std::remove_if(left.begin(), left.end(), [](const Player& p) { return p.gone; }), left.end());
+  std::stable_sort(left.begin(), left.end(), [](const Player& a, const Player& b) { return a.seenAt > b.seenAt; });
+}
+
+/// The tab is opened: who is here, anew.
+void Tab::List(std::uint64_t ms) {
+  loaded_ = left_ = false, page_ = 0, asked_ = 0;
+  Go(Screen::kList, ms);
 }
 
 bool Tab::Can(Action a, std::int64_t utc) const {
   if (chosen_.self || chosen_.gone) return false;
+  if (a == Action::kKick && chosen_.seenAt != 0) return false;
   if (a == Action::kMute) return chosen_.mutedUntil == 0 && !lobby_.muteDurations.empty();
   if (a == Action::kUnmute) return chosen_.mutedUntil != 0;
   if (a == Action::kSuspend) return chosen_.suspendedUntil <= utc && !lobby_.reasons.empty() && !lobby_.durations.empty();
@@ -364,8 +412,7 @@ void Tab::StockTab(bool down, bool profile, std::uint64_t ms) {
   const bool held = profile && down_ != 0 && ms - down_ >= kHoldMs;
   down_ = 0;
   if (held && streamer_ && known_ && screen_ == Screen::kClosed) {
-    loaded_ = false, page_ = 0, asked_ = 0;
-    Go(Screen::kList, ms);
+    List(ms);
   }
 }
 
@@ -374,22 +421,25 @@ void Tab::Press(Button what, unsigned index, std::uint64_t ms) {
   if (what == Button::kTab) {
     if (!TabShown() || IsQuestion(screen_)) return;
     if (screen_ != Screen::kClosed) return Close();
-    loaded_ = false, page_ = 0, asked_ = 0;
-    return Go(Screen::kList, ms);
+    return List(ms);
   }
   if (screen_ == Screen::kClosed || ms - since_ < kGuardMs) return;
   switch (screen_) {
     case Screen::kList: {
       const std::size_t at = std::size_t{page_} * kCards + index;
-      if (what == Button::kCard && loaded_ && index < kCards && at < lobby_.players.size() && !lobby_.players[at].gone) {
-        chosen_ = lobby_.players[at];
+      const std::vector<Player>& all = Listed();
+      if (what == Button::kCard && loaded_ && index < kCards && at < all.size() && !all[at].gone) {
+        chosen_ = all[at];
         Go(Screen::kPlayer, ms);
       } else if (what == Button::kPrevious && page_ > 0) {
         --page_, since_ = ms;
-      } else if (what == Button::kNext && (std::size_t{page_} + 1) * kCards < lobby_.players.size()) {
+      } else if (what == Button::kNext && (std::size_t{page_} + 1) * kCards < all.size()) {
         ++page_, since_ = ms;
       } else if (what == Button::kStreamer) {
         streamer_ = !streamer_, since_ = ms;
+      } else if (what == Button::kLeft && loaded_) {
+        left_ = !left_, page_ = 0, since_ = ms;
+        Sort();
       }
       return;
     }
@@ -460,20 +510,25 @@ View Tab::Look(std::uint64_t ms, std::int64_t utc) const {
   const char* const kHidden = "HIDDEN";
   switch (v.screen) {
     case Screen::kList: {
-      v.title = loaded_ && !lobby_.guild.empty() ? "MOD - " + Upper(lobby_.guild) : "MOD";
-      const std::size_t n = loaded_ ? lobby_.players.size() : 0, from = std::size_t{page_} * kCards;
+      v.title = left_ ? "MOD - WHO LEFT" : loaded_ && !lobby_.guild.empty() ? "MOD - " + Upper(lobby_.guild) : "MOD";
+      v.left = left_;
+      const std::vector<Player>& all = left_ ? lobby_.left : lobby_.players;
+      const auto left = std::count_if(lobby_.left.begin(), lobby_.left.end(), [](const Player& p) { return !p.gone; });
+      v.leftText = loaded_ && left > 0 ? "WHO LEFT (" + std::to_string(left) + ")" : "WHO LEFT";
+      const std::size_t n = loaded_ ? all.size() : 0, from = std::size_t{page_} * kCards;
       for (std::size_t i = from; i < n && i < from + kCards; ++i) {
-        const Player& p = lobby_.players[i];
+        const Player& p = all[i];
         View::Card c;
         c.name = p.name, c.team = TeamOf(p.team), c.staff = p.staff, c.gone = p.gone;
         c.muted = !streamer_ && p.mutedUntil > utc;
-        if (p.gone) c.line = "LEFT";
+        if (p.gone) c.line = left_ ? "NOT IN THIS LIST ANY MORE" : "LEFT";
         else if (p.self) c.line = "YOU";
         else if (streamer_) c.line = "";
         else if (p.noHistory) c.line = lobby_.historyComing ? "LOADING HISTORY..." : "HISTORY NOT AVAILABLE";
         else if (p.suspensions > 0) c.line = Count(p.suspensions, "SUSPENSION") + (p.kicks > 0 ? ", " + Count(p.kicks, "KICK") : ""), c.warn = true;
         else if (p.kicks > 0) c.line = Count(p.kicks, "KICK"), c.warn = true;
         else c.line = "NO HISTORY";
+        if (left_ && !p.gone) c.line = Ago(utc - p.seenAt) + (streamer_ || (!c.warn && !p.noHistory) ? "" : ", " + (c.warn ? c.line : std::string("NO HISTORY YET")));
         if (p.staff && !p.gone && !p.self) c.line = c.warn ? "STAFF, " + c.line : "STAFF";
         v.cards.push_back(std::move(c));
       }
@@ -482,6 +537,7 @@ View Tab::Look(std::uint64_t ms, std::int64_t utc) const {
       if (n > kCards) v.pages = std::to_string(page_ + 1) + " / " + std::to_string((n - 1) / kCards + 1);
       if (trouble_) (v.cards.empty() ? v.status : v.hint) = "NO CONNECTION";
       else if (!loaded_) v.status = "LOADING...";
+      else if (v.cards.empty() && left_) v.status = "NOBODY LEFT IN THE LAST HOUR";
       else if (v.cards.empty() && lobby_.closed) v.status = "NOT IN PRIVATE MATCHES";
       else if (streamer_) v.hint = "THE TAB IS HIDDEN: HOLD PROFILE TO OPEN IT";
       return v;
@@ -490,7 +546,7 @@ View Tab::Look(std::uint64_t ms, std::int64_t utc) const {
       v.title = chosen_.name;
       const Player& p = chosen_;
       const auto fact = [&](const char* what, std::string is) { v.facts.push_back({what, streamer_ ? kHidden : std::move(is)}); };
-      v.facts.push_back({"TEAM", TeamOf(p.team) == 1 ? "BLUE" : TeamOf(p.team) == 2 ? "ORANGE" : "NONE"});
+      v.facts.push_back({"TEAM", p.seenAt != 0 ? "LEFT THE LOBBY" : TeamOf(p.team) == 1 ? "BLUE" : TeamOf(p.team) == 2 ? "ORANGE" : "NONE"});
       fact("DISCORD", p.discord.empty() ? "?" : Plain(p.discord, 18));
       fact("DISCORD AGE", p.discordSince > 0 && p.discordSince < utc ? Span(utc - p.discordSince) : "?");
       fact("SUSPENSIONS", p.noHistory ? "?" : std::to_string(p.suspensions));
@@ -499,7 +555,7 @@ View Tab::Look(std::uint64_t ms, std::int64_t utc) const {
       fact("MUTED", p.mutedUntil > utc ? Span(p.mutedUntil - utc) + " LEFT" : "NO");
       v.note = p.gone ? "THIS PLAYER LEFT" : p.self ? "THIS IS YOU" : streamer_ ? "" : p.lastReason;
       if (!v.note.empty()) v.noteTitle = v.note == p.lastReason ? "LAST REASON" : "NOTE";
-      v.deeds = {{"KICK", "OUT OF THIS LOBBY", Can(Action::kKick, utc)},
+      v.deeds = {{"KICK", p.seenAt != 0 ? "NOT IN THE LOBBY ANY MORE" : "OUT OF THIS LOBBY", Can(Action::kKick, utc)},
                  p.mutedUntil != 0 ? View::Deed{"UNMUTE", "EVERYONE HEARS THEM AGAIN", Can(Action::kUnmute, utc)} : View::Deed{"SERVER MUTE", "NOBODY HEARS THEM: PICK A TIME", Can(Action::kMute, utc)},
                  {"SUSPEND", p.suspendedUntil > utc ? "ALREADY SUSPENDED" : "PICK A REASON AND A TIME", Can(Action::kSuspend, utc)}};
       v.info = !streamer_ && !p.gone;

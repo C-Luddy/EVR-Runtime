@@ -70,6 +70,7 @@ add_executable(evr_tests
   tests/menu/test_match_type.cpp
   tests/social/test_roster_cell.cpp
   tests/social/test_recents.cpp
+  tests/social/test_friend_accounts.cpp
   tests/friends/test_friends_layout.cpp
   tests/party/test_party_request.cpp
   tests/party/test_tablet_friend.cpp

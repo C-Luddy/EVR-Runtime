@@ -150,6 +150,42 @@ TEST(ModeratorSite, WhoIsHere) {
   EXPECT_TRUE(a.List().closed);
 }
 
+TEST(ModeratorSite, WhoLeftCanStillBeMutedAndSuspended) {
+  Atlas a;
+  const json all = a.label["players"];
+  EXPECT_TRUE(a.List().left.empty());
+  a.utc += 300;
+  a.label["players"] = {all[0], all[2]};
+  Lobby l = a.List();
+  ASSERT_EQ(l.left.size(), 1u);
+  EXPECT_EQ(l.left[0].name, "Ann");
+  EXPECT_EQ(l.left[0].discord, "ann_d");
+  EXPECT_EQ(l.left[0].seenAt, a.utc - 300);
+  EXPECT_EQ(a.Prepare("kick").error, "player_left");
+  EXPECT_EQ(a.Prepare("suspend", "stranger", "1h", "trolling").error, "player_left") << "only who was here";
+  Reply p = a.Prepare("suspend", "ann", "1h", "trolling");
+  ASSERT_TRUE(p.ok) << p.error;
+  EXPECT_EQ(json::parse(p.body)["name"], "Ann");
+  EXPECT_TRUE(a.Confirm(p).ok);
+  ASSERT_EQ(a.Done().size(), 1u);
+  EXPECT_EQ(a.Done()[0]["target_user_id"], "ann");
+  p = a.Prepare("mute", "ann", "1h");
+  EXPECT_TRUE(a.Confirm(p).ok);
+  EXPECT_NE(a.List().left[0].mutedUntil, 0) << "so that UNMUTE is offered";
+
+  // The next lobby of this guild has none of them; another guild's list never has.
+  a.in = "n.node", a.label["id"] = "n.node", a.label["players"] = {all[0]};
+  EXPECT_EQ(a.List().left.size(), 2u);
+  a.label["group_id"] = a.guild = "h";
+  EXPECT_TRUE(a.List().left.empty());
+  a.label["group_id"] = a.guild = "g";
+  EXPECT_EQ(a.List().left.size(), 2u);
+  a.utc += 3301;
+  EXPECT_EQ(a.List().left.size(), 1u) << "an hour";
+  a.token = TokenOf("another");
+  EXPECT_TRUE(a.List().left.empty());
+}
+
 TEST(ModeratorSite, LengthByRole) {
   for (const char* role : {"enforcer", "auditor", "owner", "operator"}) {
     Atlas a;
