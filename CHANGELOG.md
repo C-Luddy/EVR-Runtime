@@ -18,6 +18,9 @@ Every release of EVR-Runtime, newest first. "Beta" is the DevTest channel, "stab
 - The line at the bottom right of the main menu names the channel you are really on, for example ALPHA. It said BETA for every
   test channel.
 - A test build installed by hand gets the updates of its own channel, not beta's, until a server names another one.
+- When you are moved to another channel, or back to stable, the game offers that channel's version, also when its number is
+  lower than yours. As always, you choose whether to install it. Quest: versions before 1.0.14 are not offered when they are
+  older than the app you installed.
 
 ## 1.0.13 beta (2026-12-31)
 

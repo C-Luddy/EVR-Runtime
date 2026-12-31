@@ -51,6 +51,15 @@ fn channel_named(name: &str) -> Channel {
     Channel::Beta { feed: format!("https://github.com/echo-vrce/EVR-Runtime/releases/download/{release}/manifest.signed.json") }
 }
 
+/// The feed of the channel this build was released on; empty for a local build. `stable`: that of the stable channel.
+pub fn build_feed(stable: &str) -> String {
+    match option_env!("EVR_CHANNEL").map(channel_named) {
+        Some(Channel::Beta { feed }) => feed,
+        Some(Channel::Stable) => stable.into(),
+        None => String::new(),
+    }
+}
+
 /// The channel whose CDN content this start uses (`EvrUpdateChannel`). A beta build always has beta's: what a server
 /// answers decides which updates are offered, never what the installed build contains. `own`: the player's config.json
 /// names the channel, and is taken at its word.
