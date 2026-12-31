@@ -12,6 +12,7 @@
 #include "evr/events.h"
 #include "evr/symbol.h"
 #include "tablet/moderator_page.h"
+#include "tablet/volume_page.h"
 #include "tablet/volume_panel.h"
 
 namespace evr_moderator {
@@ -34,6 +35,7 @@ constexpr std::uint64_t kDown = evr::Symbol64("delegate_OnFullyDepressed"), kRel
 // What lies where our page goes: an element of each canvas, as its page names it: the player's sheet, the list, the
 // heading and the way back on the root page; and the page of one's own profile.
 constexpr std::uint64_t kProfileActor = 0x7d3d02f79af5d321ULL;
+constexpr std::uint64_t kPlayerActor = evr_volume::kPageActor;  // what can be done with a player: its boxes lie below our cards
 struct Under {
   std::uint64_t actor, element;
 };
@@ -96,10 +98,14 @@ Found LookAt(const void* buttons) {
     if (row >= known) return Found{};
     const unsigned char* const r = rows + row * kRow;
     const std::uint64_t actor = At<std::uint64_t>(r, kRowActor), name = At<std::uint64_t>(r, 0);
-    if (actor != kRootActor && actor != kProfileActor) continue;
+    if (actor != kRootActor && actor != kProfileActor && actor != kPlayerActor) continue;
     const std::uint16_t slot = slots[i];
     if (slot >= known) return Found{};
     const Found::One one{slot | static_cast<std::uint32_t>(handles[slot * 2 + 1]) << 16, reasons[i], true};
+    if (actor == kPlayerActor) {
+      f.under.push_back(one);
+      continue;
+    }
     f.any = true;
     if (f.ours.empty()) f.ours.resize(boxes.size());
     if (actor == kRootActor && name - kStockTab < kStockTabs) {

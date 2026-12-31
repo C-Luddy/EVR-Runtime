@@ -490,10 +490,10 @@ ui::Canvas RootPage() {
 }
 
 constexpr std::size_t kHead = 56, kRow = 296;
-constexpr std::uint64_t kSwipe = 0x556819fa696d48c4ULL, kElsewhere = 0xbedd89349a5c23f1ULL;
+constexpr std::uint64_t kSwipe = 0x556819fa696d48c4ULL, kPlayer = 0xbedd89349a5c23f1ULL, kElsewhere = 0x0e3444a528a0ff05ULL;
 std::vector<unsigned char> Table() {
-  const std::pair<std::uint64_t, std::uint64_t> rows[] = {{kSwipe, kRootActor},       {77, kElsewhere},         {kStockTab, kRootActor},
-                                                          {kStockTab + 1, kRootActor}, {kStockTab + 2, kRootActor}, {kStockTab + 3, kRootActor}};
+  const std::pair<std::uint64_t, std::uint64_t> rows[] = {{kSwipe, kRootActor},       {77, kPlayer},            {kStockTab, kRootActor},
+                                                          {kStockTab + 1, kRootActor}, {kStockTab + 2, kRootActor}, {kStockTab + 3, kRootActor}, {78, kElsewhere}};
   const std::uint64_t n = std::size(rows), bytes = n * kRow;
   std::vector<unsigned char> t(kHead + bytes);
   std::memcpy(&t[8], &bytes, 8), std::memcpy(&t[40], &n, 8), std::memcpy(&t[48], &n, 8);
@@ -539,6 +539,27 @@ TEST(ModeratorPage, TheTouchBoxes) {
   auto odd = stock;
   odd[kHead + 3 * kRow]++;
   EXPECT_FALSE(EditButtons(&odd)) << "a tab is missing";
+}
+
+/// The game's page may still be drawn below ours: on every open screen a solid plate lies under all of ours and covers
+/// where the game's lists are.
+TEST(ModeratorPage, NothingOfTheGamesIsSeenBetweenOurs) {
+  const auto covered = [](const View& v) {
+    const Drawn d = Draw(v);
+    std::size_t i = 0;
+    while (i < Parts().size() && (d.on[i] == 0 || Parts()[i].at.y0 >= 641)) ++i;  // the tab is beside the page
+    if (i == Parts().size()) return false;
+    const Part& p = Parts()[i];
+    return p.type != ui::kText && p.type != ui::kSprite && p.colour[3] == 1 && p.at.x0 <= 28 && p.at.x1 >= 970 && p.at.y0 <= 112 && p.at.y1 >= 640;
+  };
+  for (Screen s : {Screen::kList, Screen::kPlayer, Screen::kInfo, Screen::kSure, Screen::kDone}) {
+    View v;
+    v.tab = v.lit = true, v.screen = s;
+    EXPECT_TRUE(covered(v)) << static_cast<int>(s);
+  }
+  View closed;
+  closed.tab = true;
+  EXPECT_FALSE(covered(closed));
 }
 
 /// On every screen nothing that can be pressed lies on another, every button is seen, and the second yes is not where the
@@ -719,7 +740,8 @@ TEST(ModeratorTablet, FromTheTabToTheKick) {
   EXPECT_EQ(t.Alpha(0) + t.Alpha(1) + t.Alpha(2) + t.Alpha(3), 0);
   EXPECT_TRUE(t.lit.empty());
   EXPECT_EQ(t.reasons[0], 0x4000) << "a finger on our page does not move the list below";
-  EXPECT_EQ(t.reasons[1], 0) << "elsewhere";
+  EXPECT_EQ(t.reasons[1], 0x4000) << "nor press what can be done with a player";
+  EXPECT_EQ(t.reasons[6], 0) << "the game's own question can be answered";
   const int shows = t.shows;
   for (int i = 0; i < 30; ++i) t.Frame();
   EXPECT_EQ(t.shows, shows) << "drawn once, never flashing";
@@ -755,6 +777,7 @@ TEST(ModeratorTablet, ClosingGivesTheGamesPageBack) {
   EXPECT_EQ(t.Alpha(2), 0.5f);
   EXPECT_EQ(t.lit.size(), 4u);
   EXPECT_EQ(t.reasons[0], 0);
+  EXPECT_EQ(t.reasons[1], 0);
   EXPECT_FALSE(t.Shown("Bob"));
   EXPECT_TRUE(t.Shown("MOD"));
 

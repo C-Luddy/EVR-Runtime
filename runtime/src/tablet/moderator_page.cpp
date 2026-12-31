@@ -18,7 +18,7 @@ constexpr float kTextureWide = 2048, kTextureHigh = 3424;
 
 constexpr Colour kWhite{1, 1, 1, 1}, kBlack{0, 0, 0, 1}, kText{0.86f, 0.86f, 0.86f, 1}, kSoft{0.62f, 0.66f, 0.70f, 1}, kCard{0.16f, 0.19f, 0.23f, 1},
     kTeal{0.18f, 0.63f, 0.68f, 1}, kTealDark{0.10f, 0.34f, 0.37f, 1}, kBlue{0.20f, 0.52f, 0.95f, 1}, kOrange{1, 0.60f, 0.01f, 1}, kGrey{0.45f, 0.48f, 0.52f, 1},
-    kRed{0.86f, 0.18f, 0.14f, 1}, kDim{0, 0, 0, 0.6f}, kGlow{0.97f, 0.60f, 0.13f, 1}, kGlowFrame{0.98f, 0.87f, 0.46f, 1};
+    kRed{0.86f, 0.18f, 0.14f, 1}, kDim{0, 0, 0, 0.6f}, kGround{0.043f, 0.043f, 0.047f, 1}, kGlow{0.97f, 0.60f, 0.13f, 1}, kGlowFrame{0.98f, 0.87f, 0.46f, 1};
 
 // Pictures
 constexpr Rect kPanel{30, 1586, 498, 1929}, kRound{1428, 301, 1515, 384}, kCross{1538, 328, 1576, 366}, kCheck{1605, 330, 1646, 361}, kLight{1802, 2335, 2022, 2555},
@@ -36,7 +36,7 @@ struct Layout {
     int first, last;
   };
   int tabOff[3], tabOn[3];  // rim, inside, text
-  int title[2], titleBar, back;
+  int ground, title[2], titleBar, back;
   struct Card {
     int back, blue, orange, none, name, line, warn, muted, gone;
   } cards[kCards];
@@ -103,6 +103,9 @@ struct Layout {
     tab(kWhite, {0.30f, 0.55f, 0.59f, 1}, kWhite, tabOn);
     Touch({900, 662, 989, 751}, Button::kTab);
 
+    // Between the tablet's two white lines, below all of ours: the game's lists, a friend's page and the party's stay on
+    // the tablet when MOD is pressed, and would be seen between the cards.
+    ground = Plate({14, 112, 1010, 641}, kGround);
     titleBar = Plate({54, 22, 878, 90}, kWhite);
     title[0] = Text({76, 22, 870, 90}, 44, kBlack, 31);
     title[1] = Text({144, 22, 870, 90}, 44, kBlack, 31);
@@ -249,6 +252,7 @@ Drawn Draw(const View& v) {
     if (!IsQuestion(v.screen)) live(Button::kTab);
   }
   if (v.screen == Screen::kClosed) return d;
+  show(l.ground);
 
   if (IsQuestion(v.screen)) {
     show(l.panel);
