@@ -54,6 +54,7 @@
 #include "features/wording/wording_quest.h"
 #include "features/combat/combat_quest.h"
 #include "features/drawset/drawset_quest.h"
+#include "features/leandraw/leandraw_quest.h"
 #include "features/fullview/fullview_quest.h"
 #include "features/gameheap/gameheap_quest.h"
 #include "features/vkheap/vkheap_quest.h"
@@ -369,6 +370,7 @@ Ret DTcpRaise(EVR_ARGS) {
                  static_cast<ull>(a4));
     if (a1 == evr_party::kLoginSuccess) evr::quest::login::OnLoginSuccess();
     if (evr::quest::party::OnTcpRaise(a0, a1, a2, a3, a4)) return Ret{0, 0};  // lane Y1: eats only in party stage B
+    a3 = evr::quest::party::ForTheGame(a1, a3, a4);
     return Orig(kTcpRaise, EVR_PASS);
 }
 
@@ -615,6 +617,7 @@ void SetUp(const std::string& root) {
     evr::quest::fullview::SetBlocksSource([] { return evr::quest::cdn::SideBytes("evr_sight_blocks.bin"); });
     evr::quest::fullview::SetPlainSources([] { return evr::quest::cdn::SideBytes("evr_sight_plain_movers.bin"); },
                                           [] { return evr::quest::cdn::SideBytes("evr_sight_plain_blocks.bin"); }, &evr::quest::maps::ChristmasLobby);
+    evr::quest::leandraw::Install(h, m.bias, root);  // first, so that fullview's hook on the same function runs before it
     evr::quest::fullview::Install(h, m.bias, root);
     evr::quest::drawset::Install(h, m.bias, root);
     evr::quest::vkheap::Install(m.bias, root);

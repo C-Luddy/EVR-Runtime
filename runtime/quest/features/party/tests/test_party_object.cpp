@@ -514,6 +514,9 @@ TEST(PartyObject, FriendSlotsReadTheRoster) {
     EXPECT_EQ(Slot<std::uint32_t (*)(void*, std::uint32_t)>(52)(Object(), 0), 2u);     // online
     const auto status = Slot<const char* (*)(void*, std::uint32_t)>(53);               // the line under the name
     EXPECT_STREQ(status(Object(), 0), "Online");
+    evr_social::g_roster.friends_[0].account = 223456789012345678ULL;
+    EXPECT_EQ(Slot<std::uint64_t (*)(void*, std::uint32_t)>(50)(Object(), 0), 223456789012345678ULL) << "the number Atlas knows";
+    evr_social::g_roster.friends_[0].account = 0;
     evr_social::g_roster.friends_[0].online = false;
     EXPECT_STREQ(status(Object(), 0), "Offline");
     evr_social::g_roster.friends_[0].online = true;
