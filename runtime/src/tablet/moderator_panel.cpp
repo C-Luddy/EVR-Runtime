@@ -347,14 +347,18 @@ void OnEvent(std::uint64_t, std::uint64_t event) {
   {
     std::lock_guard<std::mutex> lock(g_mutex);
     const bool was = g_tab.Streamer();
-    if (tab < kStockTabs) g_tab.StockTab(what == kDown, tab == kProfileTab, ms);
+    if (tab < kStockTabs) {
+      if (what == kDown) g_tab.StockTab();
+    }
     // A finger that was on the other question's YES is not on this one's.
     else if (what == kRelease && (box->what != Button::kYes || box->popup == (g_tab.Now() == Screen::kSure))) g_tab.Press(box->what, box->index, ms);
     g_dirty = true;
     streamer = g_tab.Streamer();
     changed = streamer != was;
   }
-  if (changed && g_platform.save != nullptr) g_platform.save(streamer ? kStreamerFile : "");
+  if (!changed) return;
+  g_platform.log(streamer ? "moderator: streamer mode is on" : "moderator: streamer mode is off");
+  if (g_platform.save != nullptr) g_platform.save(streamer ? kStreamerFile : "");
 }
 
 void OnReply(std::uint32_t number, const Reply& reply) {

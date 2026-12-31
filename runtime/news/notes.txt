@@ -1,3 +1,2 @@
-1.0.12
-- Quest: more FPS when it is slow
-- Party: no more full lobby loop
+1.0.13
+- MOD tab: shows for all mods, stays in streamer mode

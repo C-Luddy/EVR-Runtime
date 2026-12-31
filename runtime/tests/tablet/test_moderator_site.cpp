@@ -388,9 +388,9 @@ TEST(ModeratorSite, History) {
 }
 
 TEST(ModeratorSite, OnlyTheOfficialServerGoesThroughTheWebsite) {
-  for (const char* base : {"http://g.echovrce.com:80/api", "https://g.echovrce.com", "http://G.EchoVRCE.com/api"})
+  for (const char* base : {"http://g.echovrce.com:80/api", "https://g.echovrce.com", "http://G.EchoVRCE.com/api", "http://global.echovrce.com:80", "HTTP://GLOBAL.ECHOVRCE.COM:80"})
     EXPECT_EQ(AddressOf(base, "mute/match"), "https://echovrce.com/api/v3/game-moderator/mute/match") << base;
-  for (const std::string base : {"http://127.0.0.1:4280", "https://g.echovrce.com.evil.test", "https://evil.test/g.echovrce.com", "https://g.echovrce.com@evil.test", "http://xg.echovrce.com"})
+  for (const std::string base : {"http://127.0.0.1:4280", "https://g.echovrce.com.evil.test", "https://evil.test/g.echovrce.com", "https://g.echovrce.com@evil.test", "http://xg.echovrce.com", "http://global.echovrce.com.evil.test", "http://xglobal.echovrce.com"})
     EXPECT_EQ(AddressOf(base, "match"), base + "/v2/rpc/match?unwrap");
   EXPECT_TRUE(Unanswered(504) && Unanswered(502) && Unanswered(524));
   EXPECT_FALSE(Unanswered(503) || Unanswered(500) || Unanswered(403)) << "503: the role was not checked, nothing was done";

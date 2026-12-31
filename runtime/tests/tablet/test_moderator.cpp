@@ -309,7 +309,7 @@ TEST(ModeratorTab, ClosingDropsEverything) {
     p.Run(2000);
     ASSERT_TRUE(p.Look().yes);
     if (how == 0) p.Run(0, false), p.Run(61000);                     // the tablet goes, and comes back much later
-    if (how == 1) p.tab.StockTab(true, false, p.ms);                 // another tab
+    if (how == 1) p.tab.StockTab();                                  // another tab
     if (how == 2) p.tab.Reset(), p.Run();                            // another lobby
     EXPECT_EQ(p.Look().screen, Screen::kClosed) << how;
     p.Press(Button::kYes);
@@ -394,7 +394,7 @@ TEST(ModeratorTab, WhoLeft) {
   p.Press(Button::kYes), p.Press(Button::kYes);
   EXPECT_EQ(p.Sent("moderator/confirm"), 1u);
   EXPECT_EQ(p.Look().ask, "IS SUSPENDED");
-  p.tab.StockTab(true, false, p.ms);
+  p.tab.StockTab();
   p.Press(Button::kTab);
   EXPECT_FALSE(p.Look().left) << "the tab opens with who is here";
 }
@@ -526,7 +526,7 @@ TEST(ModeratorTab, InfoOnAPlayer) {
   EXPECT_TRUE(p.Look().facts.empty()) << "about another one";
 }
 
-TEST(ModeratorTab, StreamerModeHidesIt) {
+TEST(ModeratorTab, StreamerModeHidesHistoryNotTheTab) {
   Play p;
   json bob = Person("2", "Bob");
   bob["suspensions"] = 2, bob["last_reason"] = "Trolling.";
@@ -535,8 +535,8 @@ TEST(ModeratorTab, StreamerModeHidesIt) {
   EXPECT_EQ(p.Look().cards[0].line, "2 SUSPENSIONS");
   p.Press(Button::kStreamer);
   View v = p.Look();
-  EXPECT_FALSE(v.tab);
-  EXPECT_EQ(v.screen, Screen::kList) << "it stays open until it is closed";
+  EXPECT_TRUE(v.tab);
+  EXPECT_EQ(v.screen, Screen::kList);
   EXPECT_EQ(v.cards[0].line, "");
   p.Press(Button::kCard, 0);
   v = p.Look();
@@ -546,18 +546,14 @@ TEST(ModeratorTab, StreamerModeHidesIt) {
   p.Press(Button::kInfo);
   EXPECT_TRUE(p.asked.empty());
 
-  p.tab.StockTab(true, true, p.ms), p.tab.StockTab(false, true, p.ms + 200);  // PROFILE, as anyone presses it
+  p.tab.StockTab();
   EXPECT_FALSE(p.tab.Open());
+  EXPECT_TRUE(p.Look().tab) << "closed, it is still on the tablet";
   p.Press(Button::kTab);
-  EXPECT_FALSE(p.tab.Open());
-  p.tab.StockTab(true, false, p.ms), p.tab.StockTab(false, false, p.ms + 3000);
-  EXPECT_FALSE(p.tab.Open()) << "another tab, held";
-  p.tab.StockTab(true, true, p.ms), p.tab.StockTab(false, true, p.ms + 1600);
-  p.ms += 1600;
   EXPECT_TRUE(p.tab.Open());
   p.Run();
   p.Press(Button::kStreamer);
-  EXPECT_TRUE(p.Look().tab);
+  EXPECT_EQ(p.Look().cards[0].line, "2 SUSPENSIONS");
 }
 
 TEST(ModeratorTab, Words) {
@@ -939,12 +935,14 @@ TEST(ModeratorTablet, StreamerModeIsKept) {
   t.Reply(kRoom);
   ASSERT_TRUE(t.Press(Button::kStreamer));
   EXPECT_EQ(t.saved, "streamer");
-  EXPECT_FALSE(t.Shown("MOD"));
-  t.Event(kStockTab + kProfileTab, "delegate_OnFullyDepressed"), t.Event(kStockTab + kProfileTab, "delegate_OnRelease"), t.Frame();
+  t.Event(kStockTab, "delegate_OnFullyDepressed"), t.Event(kStockTab, "delegate_OnRelease"), t.Frame();
   EXPECT_FALSE(t.Shown("Bob"));
-  t.Event(kStockTab + kProfileTab, "delegate_OnFullyDepressed"), t.now += 1600, t.Event(kStockTab + kProfileTab, "delegate_OnRelease"), t.Frame();
+  EXPECT_TRUE(t.Shown("MOD"));
+  t.now += 1000;
+  ASSERT_TRUE(t.Press(Button::kTab)) << "the way back";
   t.Reply(kRoom);
   EXPECT_TRUE(t.Shown("Bob"));
+  t.now += 1000;
   ASSERT_TRUE(t.Press(Button::kStreamer));
   EXPECT_EQ(t.saved, "");
 }

@@ -218,7 +218,7 @@ void Tab::Drop() {
 }
 
 void Tab::Step(bool up, std::uint64_t ms) {
-  if (!up && up_) down_ = 0, away_ = ms, Drop();
+  if (!up && up_) away_ = ms, Drop();
   if (!up_ && ms - away_ > kKeepMs) Close();
   if (up && !up_) {
     since_ = ms;  // a finger that was there already presses nothing
@@ -401,19 +401,10 @@ bool Tab::Can(Action a, std::int64_t utc) const {
   return true;
 }
 
-void Tab::StockTab(bool down, bool profile, std::uint64_t ms) {
+void Tab::StockTab() {
   if (!up_) return;
-  if (down) {
-    down_ = profile ? ms : 0;
-    if (screen_ == Screen::kDone) screen_ = Screen::kClosed;
-    Close();
-    return;
-  }
-  const bool held = profile && down_ != 0 && ms - down_ >= kHoldMs;
-  down_ = 0;
-  if (held && streamer_ && known_ && screen_ == Screen::kClosed) {
-    List(ms);
-  }
+  if (screen_ == Screen::kDone) screen_ = Screen::kClosed;
+  Close();
 }
 
 void Tab::Press(Button what, unsigned index, std::uint64_t ms) {
@@ -539,7 +530,7 @@ View Tab::Look(std::uint64_t ms, std::int64_t utc) const {
       else if (!loaded_) v.status = "LOADING...";
       else if (v.cards.empty() && left_) v.status = "NOBODY LEFT IN THE LAST HOUR";
       else if (v.cards.empty() && lobby_.closed) v.status = "NOT IN PRIVATE MATCHES";
-      else if (streamer_) v.hint = "THE TAB IS HIDDEN: HOLD PROFILE TO OPEN IT";
+      else if (streamer_) v.hint = "HISTORY AND DISCORD NAMES ARE HIDDEN";
       return v;
     }
     case Screen::kPlayer: {
