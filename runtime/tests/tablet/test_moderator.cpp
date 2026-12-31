@@ -309,7 +309,7 @@ TEST(ModeratorTab, ClosingDropsEverything) {
     p.Run(2000);
     ASSERT_TRUE(p.Look().yes);
     if (how == 0) p.Run(0, false), p.Run(61000);                     // the tablet goes, and comes back much later
-    if (how == 1) p.tab.StockTab(true, false, p.ms);                 // another tab
+    if (how == 1) p.tab.StockTab();                                  // another tab
     if (how == 2) p.tab.Reset(), p.Run();                            // another lobby
     EXPECT_EQ(p.Look().screen, Screen::kClosed) << how;
     p.Press(Button::kYes);
@@ -394,7 +394,7 @@ TEST(ModeratorTab, WhoLeft) {
   p.Press(Button::kYes), p.Press(Button::kYes);
   EXPECT_EQ(p.Sent("moderator/confirm"), 1u);
   EXPECT_EQ(p.Look().ask, "IS SUSPENDED");
-  p.tab.StockTab(true, false, p.ms);
+  p.tab.StockTab();
   p.Press(Button::kTab);
   EXPECT_FALSE(p.Look().left) << "the tab opens with who is here";
 }
@@ -526,7 +526,7 @@ TEST(ModeratorTab, InfoOnAPlayer) {
   EXPECT_TRUE(p.Look().facts.empty()) << "about another one";
 }
 
-TEST(ModeratorTab, StreamerModeHidesIt) {
+TEST(ModeratorTab, StreamerModeHidesHistoryNotTheTab) {
   Play p;
   json bob = Person("2", "Bob");
   bob["suspensions"] = 2, bob["last_reason"] = "Trolling.";
@@ -535,8 +535,8 @@ TEST(ModeratorTab, StreamerModeHidesIt) {
   EXPECT_EQ(p.Look().cards[0].line, "2 SUSPENSIONS");
   p.Press(Button::kStreamer);
   View v = p.Look();
-  EXPECT_FALSE(v.tab);
-  EXPECT_EQ(v.screen, Screen::kList) << "it stays open until it is closed";
+  EXPECT_TRUE(v.tab);
+  EXPECT_EQ(v.screen, Screen::kList);
   EXPECT_EQ(v.cards[0].line, "");
   p.Press(Button::kCard, 0);
   v = p.Look();
@@ -546,18 +546,14 @@ TEST(ModeratorTab, StreamerModeHidesIt) {
   p.Press(Button::kInfo);
   EXPECT_TRUE(p.asked.empty());
 
-  p.tab.StockTab(true, true, p.ms), p.tab.StockTab(false, true, p.ms + 200);  // PROFILE, as anyone presses it
+  p.tab.StockTab();
   EXPECT_FALSE(p.tab.Open());
+  EXPECT_TRUE(p.Look().tab) << "closed, it is still on the tablet";
   p.Press(Button::kTab);
-  EXPECT_FALSE(p.tab.Open());
-  p.tab.StockTab(true, false, p.ms), p.tab.StockTab(false, false, p.ms + 3000);
-  EXPECT_FALSE(p.tab.Open()) << "another tab, held";
-  p.tab.StockTab(true, true, p.ms), p.tab.StockTab(false, true, p.ms + 1600);
-  p.ms += 1600;
   EXPECT_TRUE(p.tab.Open());
   p.Run();
   p.Press(Button::kStreamer);
-  EXPECT_TRUE(p.Look().tab);
+  EXPECT_EQ(p.Look().cards[0].line, "2 SUSPENSIONS");
 }
 
 TEST(ModeratorTab, Words) {
@@ -573,6 +569,7 @@ TEST(ModeratorTab, Words) {
 
 // ---- the page ----
 
+constexpr std::uint64_t kTheirTab = evr::Symbol64("another_mods_tab");
 ui::Canvas RootPage() {
   ui::Canvas c;
   ui::detail::Put<std::uint32_t>(c.header.data() + 20, 1024), ui::detail::Put<std::uint32_t>(c.header.data() + 24, 768);
@@ -590,7 +587,8 @@ constexpr std::size_t kHead = 56, kRow = 296;
 constexpr std::uint64_t kSwipe = 0x556819fa696d48c4ULL, kPlayer = 0xbedd89349a5c23f1ULL, kElsewhere = 0x0e3444a528a0ff05ULL;
 std::vector<unsigned char> Table() {
   const std::pair<std::uint64_t, std::uint64_t> rows[] = {{kSwipe, kRootActor},       {77, kPlayer},            {kStockTab, kRootActor},
-                                                          {kStockTab + 1, kRootActor}, {kStockTab + 2, kRootActor}, {kStockTab + 3, kRootActor}, {78, kElsewhere}};
+                                                          {kStockTab + 1, kRootActor}, {kStockTab + 2, kRootActor}, {kStockTab + 3, kRootActor}, {78, kElsewhere},
+                                                          {kTheirTab, kRootActor}};
   const std::uint64_t n = std::size(rows), bytes = n * kRow;
   std::vector<unsigned char> t(kHead + bytes);
   std::memcpy(&t[8], &bytes, 8), std::memcpy(&t[40], &n, 8), std::memcpy(&t[48], &n, 8);
@@ -889,6 +887,40 @@ TEST(ModeratorTablet, ClosingGivesTheGamesPageBack) {
   for (std::size_t i = t.all - Boxes().size(); i < t.all; ++i) EXPECT_NE(t.reasons[i], 0);
 }
 
+/// The tab of another tablet mod beside ours.
+TEST(ModeratorTablet, AnotherModsTab) {
+  Tablet t;
+  const std::uint64_t theirs = kTheirTab;
+  g_platform.otherTabs = []() -> const std::uint64_t* {
+    static const std::uint64_t tabs[] = {kTheirTab, 0};
+    return tabs;
+  };
+  auto page = RootPage();  // not the seven elements of the game's
+  const auto bytes = ui::Encode(page);
+  const void* out = nullptr;
+  std::uint64_t size = 0;
+  ASSERT_TRUE(ServePage(bytes.data(), bytes.size(), &out, &size, nullptr));
+  delete[] static_cast<const unsigned char*>(out);
+  EXPECT_EQ(TabState(), 0);
+  t.Up(true), t.Frame(), t.Reply(kRoom);
+  EXPECT_EQ(TabState(), 1);
+  ASSERT_TRUE(t.Press(Button::kTab));
+  t.Reply(kRoom);
+  EXPECT_EQ(TabState(), 2);
+  EXPECT_EQ(t.reasons[0], 0x4000);
+  EXPECT_EQ(t.reasons[7], 0) << "it can be pressed while our page is open";
+  t.Event(theirs, "delegate_OnFullyDepressed"), t.Event(theirs, "delegate_OnRelease"), t.Frame();
+  EXPECT_FALSE(t.Shown("Bob"));
+  EXPECT_TRUE(t.Shown("MOD"));
+  EXPECT_EQ(TabState(), 1);
+  EXPECT_EQ(t.Alpha(4), 1.0f);
+  t.Up(false);
+  for (int i = 0; i < 30; ++i) t.Frame(1000);
+  t.Up(true), t.Frame();
+  EXPECT_FALSE(t.Shown("MOD")) << "it waits for a fresh answer";
+  EXPECT_EQ(TabState(), 1) << "the other mod's tab does not flash up in its place";
+}
+
 /// One looks past the tablet and back: the page stays as it was, and the game's own never comes through.
 TEST(ModeratorTablet, ALookAway) {
   Tablet t;
@@ -939,12 +971,14 @@ TEST(ModeratorTablet, StreamerModeIsKept) {
   t.Reply(kRoom);
   ASSERT_TRUE(t.Press(Button::kStreamer));
   EXPECT_EQ(t.saved, "streamer");
-  EXPECT_FALSE(t.Shown("MOD"));
-  t.Event(kStockTab + kProfileTab, "delegate_OnFullyDepressed"), t.Event(kStockTab + kProfileTab, "delegate_OnRelease"), t.Frame();
+  t.Event(kStockTab, "delegate_OnFullyDepressed"), t.Event(kStockTab, "delegate_OnRelease"), t.Frame();
   EXPECT_FALSE(t.Shown("Bob"));
-  t.Event(kStockTab + kProfileTab, "delegate_OnFullyDepressed"), t.now += 1600, t.Event(kStockTab + kProfileTab, "delegate_OnRelease"), t.Frame();
+  EXPECT_TRUE(t.Shown("MOD"));
+  t.now += 1000;
+  ASSERT_TRUE(t.Press(Button::kTab)) << "the way back";
   t.Reply(kRoom);
   EXPECT_TRUE(t.Shown("Bob"));
+  t.now += 1000;
   ASSERT_TRUE(t.Press(Button::kStreamer));
   EXPECT_EQ(t.saved, "");
 }
@@ -965,6 +999,26 @@ TEST(ModeratorTablet, StaysAway) {
   EXPECT_GT(size, page.size());
   delete[] static_cast<const unsigned char*>(out);
   EXPECT_FALSE(ServePage("short", 5, &out, &size, nullptr));
+  // A tablet mod that counts the page's elements keeps it as it made it.
+  g_platform.otherTabs = []() -> const std::uint64_t* { return nullptr; };
+  auto real = RootPage();
+  ui::ElementSpec extra;
+  extra.offsets = {0, 0, 10, 10};
+  for (extra.name = 5; real.elements.size() < 7; ++extra.name) ui::Append(&real, extra);
+  ui::RefreshLayout(&real), ui::RefreshHeaderCounts(&real);
+  const auto games = ui::Encode(real);
+  ASSERT_TRUE(ServePage(games.data(), games.size(), &out, &size, nullptr)) << "loaded, but the page is the game's";
+  delete[] static_cast<const unsigned char*>(out);
+  auto more = real;
+  ui::Append(&more, extra), ui::RefreshLayout(&more), ui::RefreshHeaderCounts(&more);
+  const auto theirs = ui::Encode(more);
+  EXPECT_FALSE(ServePage(theirs.data(), theirs.size(), &out, &size, nullptr));
+  g_platform.otherTabs = []() -> const std::uint64_t* {
+    static const std::uint64_t none[] = {0};
+    return none;
+  };
+  ASSERT_TRUE(ServePage(theirs.data(), theirs.size(), &out, &size, nullptr));
+  delete[] static_cast<const unsigned char*>(out);
   const auto table = Table();
   ASSERT_TRUE(ServeTable(table.data(), table.size(), &out, &size, nullptr));
   delete[] static_cast<const unsigned char*>(out);

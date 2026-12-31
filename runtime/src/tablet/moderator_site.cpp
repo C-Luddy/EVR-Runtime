@@ -90,7 +90,8 @@ std::string AddressOf(const std::string& base, const std::string& id) {
   std::string host = base.substr(from, base.find_first_of(":/?#", from) - from);
   for (char& c : host)
     if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
-  if (host == "g.echovrce.com") return "https://echovrce.com/api/v3/game-moderator/" + id;
+  // Two names of the one game server; either may stand in a player's config.json.
+  if (host == "g.echovrce.com" || host == "global.echovrce.com") return "https://echovrce.com/api/v3/game-moderator/" + id;
   return base + "/v2/rpc/" + id + "?unwrap";
 }
 

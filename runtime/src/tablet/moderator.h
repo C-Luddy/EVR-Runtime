@@ -12,7 +12,7 @@
 //   - Whoever was pressed stays the one, by account, whatever happens to the list.
 //   - Closing the tablet, another tab or a question of the game drops every question that is not sent yet.
 // The tablet goes dark as soon as one looks past it: the page is still there, as it was, for kKeepMs.
-// Streamer mode: the tab is not on the tablet, PROFILE held for kHoldMs opens it, and no history or Discord name is shown.
+// Streamer mode: no history and no Discord name is shown. The tab stays on the tablet: hidden, nobody found it again.
 #pragma once
 
 #include <array>
@@ -129,7 +129,7 @@ struct View {
 
 class Tab {
  public:
-  static constexpr std::uint64_t kGuardMs = 400, kSureMs = 1500, kSureLastsMs = 45000, kAnswerMs = 30000, kHoldMs = 1500;
+  static constexpr std::uint64_t kGuardMs = 400, kSureMs = 1500, kSureLastsMs = 45000, kAnswerMs = 30000;
   static constexpr std::uint64_t kOpenMs = 5000, kShownMs = 30000, kFreshMs = 10000, kKeepMs = 60000;
 
   /// Another lobby: nothing that was known holds.
@@ -138,13 +138,15 @@ class Tab {
   /// the game asks something of its own.
   void Step(bool up, std::uint64_t ms);
   void Press(Button what, unsigned index, std::uint64_t ms);
-  /// One of the game's own tabs goes down or is let go; `profile`: PROFILE.
-  void StockTab(bool down, bool profile, std::uint64_t ms);
+  /// One of the game's own tabs goes down: our page makes room.
+  void StockTab();
   /// A call that is due: true once for each.
   bool Take(Call* call, std::uint64_t ms);
   void Answer(std::uint32_t number, const Reply& reply, std::uint64_t ms);
 
-  bool TabShown() const { return up_ && known_ && !streamer_; }
+  bool TabShown() const { return up_ && known_; }
+  /// The last answers said so: also while the tab waits for a fresh one.
+  bool Moderator() const { return moderator_; }
   bool Open() const { return screen_ != Screen::kClosed; }
   Screen Now() const { return screen_; }
   Screen Shown() const { return up_ && known_ ? screen_ : Screen::kClosed; }
@@ -172,7 +174,6 @@ class Tab {
   Screen screen_ = Screen::kClosed;
   std::uint64_t since_ = 0;                // the screen's start
   std::uint64_t away_ = 0;                 // when the tablet went
-  std::uint64_t down_ = 0;                 // PROFILE goes down
   Lobby lobby_;
   bool loaded_ = false;                    // the list has come since the tab was opened
   bool trouble_ = false;                   // the last list did not come

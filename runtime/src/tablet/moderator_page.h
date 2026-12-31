@@ -18,7 +18,7 @@ namespace evr_moderator {
 inline constexpr std::uint64_t kRootCanvas = evr::Symbol64("ui_ar_mp_tablet");
 inline constexpr std::uint64_t kRootActor = 0x6c1f6ff04e070923ULL;
 inline constexpr std::uint64_t kStockTab = 0x275876572b742791ULL;  // the touch boxes of LOBBY, PARTY, FRIENDS, PROFILE: + 0 to 3
-inline constexpr unsigned kStockTabs = 4, kProfileTab = 3;
+inline constexpr unsigned kStockTabs = 4;
 
 /// One thing on the page: a plain box, a picture or a text.
 struct Part {
