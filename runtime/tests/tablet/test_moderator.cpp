@@ -14,6 +14,7 @@
 #include "tablet/moderator.h"
 #include "tablet/moderator_page.h"
 #include "tablet/moderator_panel.h"
+#include "tablet/volume_page.h"
 #include "tablet/volume_panel.h"
 
 namespace evr_moderator {
@@ -710,7 +711,7 @@ TEST(ModeratorPage, WhatCanBePressedIsApart) {
 struct Tablet {
   std::vector<unsigned char> table = Table();
   std::size_t all = 0;
-  alignas(8) char buttons[0x200] = {}, resource[0x40] = {}, instance[4][0x400] = {};
+  alignas(8) char buttons[0x200] = {}, resource[0x40] = {}, instance[6][0x400] = {};
   std::vector<std::uint16_t> handles, slots, reasons;
   std::vector<char> instances;
   std::map<std::uint64_t, std::string> text;
@@ -726,6 +727,8 @@ struct Tablet {
   template <class T>
   static void Put(char* at, std::size_t offset, T v) { std::memcpy(at + offset, &v, sizeof(v)); }
   float& Alpha(int i) { return *reinterpret_cast<float*>(&instance[i][0x358]); }
+  /// How much is seen of the game's own pages: the root's, the profile, the list of LOBBY, PARTY and FRIENDS, a player's.
+  float Seen() { return Alpha(0) + Alpha(1) + Alpha(2) + Alpha(3) + Alpha(4) + Alpha(5); }
   Tablet();
   ~Tablet() { ResetForTest(), evr_volume::ResetForTest(); }
   std::uint64_t NameOf(std::size_t i) const {
@@ -783,7 +786,7 @@ Tablet::Tablet() {
   Put<const void*>(buttons, 0x80, this), Put<const void*>(buttons, 0xD0, resource), Put<const void*>(buttons, 0xE0, handles.data());
   Put<const void*>(buttons, 0xF0, slots.data()), Put<const void*>(buttons, 0xF8, reasons.data()), Put<const void*>(buttons, 0x110, instances.data());
   Put(buttons, 0x10A, static_cast<std::uint16_t>(all));
-  for (int i = 0; i < 4; ++i) Alpha(i) = i == 2 ? 0.5f : 1.0f;
+  for (int i = 0; i < 6; ++i) Alpha(i) = i == 2 ? 0.5f : 1.0f;
   for (const Part& p : Parts()) on[p.name] = false, text[p.name] = p.text;
 
   auto& g = evr_volume::g_platform;
@@ -791,10 +794,10 @@ Tablet::Tablet() {
   g.also = &OnUpdate;
   g.enable = [](void*, std::uint32_t h, std::uint32_t why) { g_t->reasons[g_t->handles[(h & 0xFFFF) * 2]] &= static_cast<std::uint16_t>(~why); };
   g.disable = [](void*, std::uint32_t h, std::uint32_t why) { g_t->reasons[g_t->handles[(h & 0xFFFF) * 2]] |= static_cast<std::uint16_t>(why); };
-  g.canvas = [](void*, std::uint64_t actor) { return evr_volume::Canvas{g_t, actor == kRootActor ? 1u : 2u}; };
+  g.canvas = [](void*, std::uint64_t actor) { return evr_volume::Canvas{g_t, actor == kRootActor ? 1u : actor == 0x48afb33a2589e5a4ULL ? 3u : actor == evr_volume::kPageActor ? 4u : 2u}; };
   g.element = [](const evr_volume::Canvas& at, std::uint64_t name, std::uint32_t* number) -> const void* {
     *number = 0;
-    if (at.handle == 2) return g_t->instance[3];
+    if (at.handle != 1) return g_t->instance[at.handle + 1];
     if (name == 0x865c42eeee19d750ULL) return g_t->instance[0];
     if (name == 0x85543e45166a31b2ULL) return g_t->instance[1];
     if (name == 0xb0f748428df4b2a2ULL) return g_t->instance[2];
@@ -833,7 +836,7 @@ TEST(ModeratorTablet, FromTheTabToTheKick) {
   ASSERT_TRUE(t.Press(Button::kTab));
   t.Reply(kRoom);
   EXPECT_TRUE(t.Shown("Bob"));
-  EXPECT_EQ(t.Alpha(0) + t.Alpha(1) + t.Alpha(2) + t.Alpha(3), 0);
+  EXPECT_EQ(t.Seen(), 0);
   EXPECT_TRUE(t.lit.empty());
   EXPECT_EQ(t.reasons[0], 0x4000) << "a finger on our page does not move the list below";
   EXPECT_EQ(t.reasons[1], 0x4000) << "nor press what can be done with a player";
@@ -895,17 +898,18 @@ TEST(ModeratorTablet, ALookAway) {
   const int shows = t.shows;
   t.Up(false);
   for (int i = 0; i < 50; ++i) {
+    if (i < 10) t.Alpha(4) = 1.0f - 0.1f * static_cast<float>(i), t.Alpha(3) = 0.5f;  // the game fades its pages
     t.Frame();
     ASSERT_TRUE(t.Shown("Bob"));
-    ASSERT_EQ(t.Alpha(0) + t.Alpha(1) + t.Alpha(2) + t.Alpha(3), 0);
+    ASSERT_EQ(t.Seen(), 0);
     for (std::size_t b = t.all - Boxes().size(); b < t.all; ++b) ASSERT_NE(t.reasons[b], 0);
   }
   EXPECT_EQ(t.shows, shows);
   // Meanwhile the game lights its tab and shows its page.
-  t.Alpha(1) = 0.75f, t.lit.insert(0x05a501ed6f664219ULL);
+  t.Alpha(1) = 0.75f, t.Alpha(4) = 1.0f, t.lit.insert(0x05a501ed6f664219ULL);
   t.Up(true), t.Frame();
   EXPECT_TRUE(t.Shown("Bob"));
-  EXPECT_EQ(t.Alpha(1), 0);
+  EXPECT_EQ(t.Seen(), 0);
   EXPECT_TRUE(t.lit.empty());
   EXPECT_EQ(t.reasons[0], 0x4000);
   EXPECT_TRUE(t.Press(Button::kCard, 0));
@@ -914,6 +918,7 @@ TEST(ModeratorTablet, ALookAway) {
   for (int i = 0; i < 70; ++i) t.Frame(1000);
   for (const auto& [name, on] : t.on) EXPECT_FALSE(on) << "gone for long: closed";
   EXPECT_EQ(t.Alpha(1), 0.75f);
+  EXPECT_EQ(t.Alpha(4), 1.0f) << "LOBBY, PARTY and FRIENDS have their list again";
   EXPECT_EQ(t.lit.size(), 4u);
 }
 

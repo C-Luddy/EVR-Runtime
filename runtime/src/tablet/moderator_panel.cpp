@@ -33,14 +33,18 @@ constexpr std::size_t kAlpha = 0x358;                     // CUICanvasInstance
 constexpr std::uint64_t kDown = evr::Symbol64("delegate_OnFullyDepressed"), kRelease = evr::Symbol64("delegate_OnRelease");
 
 // What lies where our page goes: an element of each canvas, as its page names it: the player's sheet, the list, the
-// heading and the way back on the root page; and the page of one's own profile.
+// heading and the way back on the root page. The game's other pages are canvases of their own, drawn over the root's
+// whatever is on it: one's own profile, the list that LOBBY, PARTY and FRIENDS share, and what can be done with a player.
+// The element is one of the canvas itself, not of a canvas in it: then all of it goes.
 constexpr std::uint64_t kProfileActor = 0x7d3d02f79af5d321ULL;
+constexpr std::uint64_t kListActor = 0x48afb33a2589e5a4ULL;     // arm_computer_user_list
 constexpr std::uint64_t kPlayerActor = evr_volume::kPageActor;  // what can be done with a player: its boxes lie below our cards
 struct Under {
   std::uint64_t actor, element;
 };
 constexpr Under kUnder[] = {{kRootActor, 0x865c42eeee19d750ULL}, {kRootActor, 0x85543e45166a31b2ULL}, {kRootActor, 0xb0f748428df4b2a2ULL},
-                            {kRootActor, 0x460f6d9a47345e81ULL}, {kProfileActor, 0x41d2cf3808220b1aULL}};
+                            {kRootActor, 0x460f6d9a47345e81ULL}, {kProfileActor, 0x41d2cf3808220b1aULL},
+                            {kListActor, 0xf79f5459a0f0cf34ULL}, {kPlayerActor, 0x2fd5888f5f7a5286ULL}};
 constexpr std::uint64_t kLitTabs[] = {0x05a501ed6f664219ULL, 0x123e7045b00fc187ULL, 0x18e79a12ae1e86f3ULL, 0x45e35be1504ad85bULL};
 
 template <class T>
@@ -144,17 +148,15 @@ void SetBoxes(void* buttons, const Found& f, const std::vector<char>& live, bool
 void Cover(void* space, const Canvas& root, bool cover, bool again) {
   if (!cover && !g_covered) return;
   const evr_volume::Platform& game = evr_volume::g_platform;
-  Canvas profile;
+  unsigned found = 0;
   for (std::size_t i = 0; i < std::size(kUnder); ++i) {
     Canvas at = root;
-    if (kUnder[i].actor != kRootActor) {
-      if (profile.system == nullptr) profile = game.canvas(space, kUnder[i].actor);
-      at = profile;
-    }
+    if (kUnder[i].actor != kRootActor) at = game.canvas(space, kUnder[i].actor);
     if (at.system == nullptr) continue;
     std::uint32_t number = ~0u;
     void* const canvas = const_cast<void*>(game.element(at, kUnder[i].element, &number));
     if (canvas == nullptr) continue;
+    ++found;
     const float now = At<float>(canvas, kAlpha);
     if (cover) {
       if (!g_covered || now != 0) g_alpha[i] = now;
@@ -163,6 +165,7 @@ void Cover(void* space, const Canvas& root, bool cover, bool again) {
       g_platform.alpha(canvas, g_alpha[i]);
     }
   }
+  if (cover && !g_covered) Say(found == std::size(kUnder) ? 7 : 8, found == std::size(kUnder) ? "moderator: the game's pages are hidden below it" : "moderator: some of the game's pages were not found");
   if (cover != g_covered || again)
     for (std::uint64_t e : kLitTabs) game.show(root, e, !cover);
   g_covered = cover;
@@ -212,7 +215,12 @@ void Update(void* buttons) {
     if (dark && shown && g_covered && g_tab.Open()) g_dark = true;
     else if (!up) g_dark = false;
   }
-  if (!up && g_dark) return SetBoxes(buttons, f, {}, true);
+  if (!up && g_dark) {
+    // While it fades the game sets how much is seen of its pages, frame by frame.
+    void* const space = At<void*>(buttons, kSpace);
+    if (const Canvas root = game.canvas(space, kRootActor); root.system != nullptr) Cover(space, root, true, false);
+    return SetBoxes(buttons, f, {}, true);
+  }
   const bool again = g_dark;  // the game may have changed the page meanwhile
   g_dark = false;
   if (!busy && !shown) return SetBoxes(buttons, f, {}, false);
