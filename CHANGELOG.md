@@ -8,6 +8,10 @@ Every release of EVR-Runtime, newest first. "Beta" is the DevTest channel, "stab
 **Fixes (PC and Quest)**
 - MOD tab: STREAMER no longer takes the tab off the tablet. It still hides history and Discord names, and MOD stays where it is.
 - MOD tab: moderators whose game connects to global.echovrce.com get the tab too. It only worked with g.echovrce.com.
+- PC: tabs that other mods add to the tablet can be pressed again. The MOD parts on the tablet's page, there for everyone, switched
+  them off.
+- The BACK button no longer goes missing in SETTINGS, LEGAL and CREDITS after joining a game failed or was cancelled. Since 1.0.8, with
+  SEND LOGS (PC and Quest).
 
 ## 1.0.12 beta (2026-12-31)
 

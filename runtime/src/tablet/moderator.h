@@ -145,6 +145,8 @@ class Tab {
   void Answer(std::uint32_t number, const Reply& reply, std::uint64_t ms);
 
   bool TabShown() const { return up_ && known_; }
+  /// The last answers said so: also while the tab waits for a fresh one.
+  bool Moderator() const { return moderator_; }
   bool Open() const { return screen_ != Screen::kClosed; }
   Screen Now() const { return screen_; }
   Screen Shown() const { return up_ && known_ ? screen_ : Screen::kClosed; }

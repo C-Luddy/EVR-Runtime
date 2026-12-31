@@ -45,6 +45,7 @@ struct Under {
 constexpr Under kUnder[] = {{kRootActor, 0x865c42eeee19d750ULL}, {kRootActor, 0x85543e45166a31b2ULL}, {kRootActor, 0xb0f748428df4b2a2ULL},
                             {kRootActor, 0x460f6d9a47345e81ULL}, {kProfileActor, 0x41d2cf3808220b1aULL},
                             {kListActor, 0xf79f5459a0f0cf34ULL}, {kPlayerActor, 0x2fd5888f5f7a5286ULL}};
+constexpr std::size_t kStockElements = 7;  // of the root page
 constexpr std::uint64_t kLitTabs[] = {0x05a501ed6f664219ULL, 0x123e7045b00fc187ULL, 0x18e79a12ae1e86f3ULL, 0x45e35be1504ad85bULL};
 
 template <class T>
@@ -57,6 +58,15 @@ T At(const void* base, std::size_t offset) {
 std::mutex g_mutex;  // never held in a call to the game
 Tab g_tab;
 std::atomic<bool> g_on{false};
+std::atomic<int> g_state{0};  // TabState
+std::atomic<const std::uint64_t*> g_theirs{nullptr};  // the tabs of another tablet mod (Platform::otherTabs)
+/// Ours makes room for them as for the game's.
+bool Theirs(std::uint64_t name) {
+  const std::uint64_t* t = g_theirs.load(std::memory_order_acquire);
+  for (int i = 0; t != nullptr && i < 16 && t[i] != 0; ++i)
+    if (t[i] == name) return true;
+  return false;
+}
 std::atomic<unsigned> g_said{0};
 bool g_dirty = false;  // a press or an answer since the last look
 
@@ -117,6 +127,7 @@ Found LookAt(const void* buttons) {
       f.tabs[name - kStockTab] = one;
       continue;
     }
+    if (actor == kRootActor && Theirs(name)) continue;
     // Ours follow one another in the table.
     std::size_t at = 0;
     while (at < boxes.size() && (actor != kRootActor || boxes[at].name != name)) ++at;
@@ -296,7 +307,16 @@ bool ServePage(const void* original, std::uint64_t size, const void** out, std::
   if (original == nullptr || size > 1 << 20 || !g_on.load(std::memory_order_acquire)) return false;
   nevr_ui_canvas::Canvas page;
   std::string why;
-  if (!nevr_ui_canvas::Decode(static_cast<const std::uint8_t*>(original), static_cast<std::size_t>(size), &page, &why) || !EditRoot(&page, &why)) {
+  const bool read = nevr_ui_canvas::Decode(static_cast<const std::uint8_t*>(original), static_cast<std::size_t>(size), &page, &why);
+  if (read && page.elements.size() != kStockElements && g_platform.otherTabs != nullptr) {
+    const std::uint64_t* const theirs = g_platform.otherTabs();
+    g_theirs.store(theirs, std::memory_order_release);
+    if (theirs == nullptr) {
+      Say(9, "moderator: off: another tablet mod has the page to itself, it needs its newest version");
+      return false;
+    }
+  }
+  if (!read || !EditRoot(&page, &why)) {
     Say(5, ("moderator: off: the tablet's page is not the one we know: " + why).c_str());
     return false;
   }
@@ -330,8 +350,13 @@ bool Start() {
 }
 
 void OnUpdate(void* buttons) {
-  if (buttons != nullptr && g_on.load(std::memory_order_acquire)) Update(buttons);
+  if (buttons == nullptr || !g_on.load(std::memory_order_acquire)) return;
+  Update(buttons);
+  std::lock_guard<std::mutex> lock(g_mutex);
+  g_state.store(g_covered ? 2 : g_tab.Moderator() ? 1 : 0, std::memory_order_release);
 }
+
+int TabState() { return g_state.load(std::memory_order_acquire); }
 
 void OnEvent(std::uint64_t, std::uint64_t event) {
   if (!g_on.load(std::memory_order_acquire)) return;
@@ -341,13 +366,14 @@ void OnEvent(std::uint64_t, std::uint64_t event) {
   const std::uint64_t name = At<std::uint64_t>(e, evr::event_layout::kComponentOffset), tab = name - kStockTab;
   const std::vector<Box>& boxes = Boxes();
   const auto box = std::find_if(boxes.begin(), boxes.end(), [&](const Box& b) { return b.name == name; });
-  if (tab >= kStockTabs && box == boxes.end()) return;
+  const bool other = Theirs(name);
+  if (tab >= kStockTabs && !other && box == boxes.end()) return;
   const std::uint64_t ms = evr_volume::g_platform.now();
   bool changed = false, streamer = false;
   {
     std::lock_guard<std::mutex> lock(g_mutex);
     const bool was = g_tab.Streamer();
-    if (tab < kStockTabs) {
+    if (tab < kStockTabs || other) {
       if (what == kDown) g_tab.StockTab();
     }
     // A finger that was on the other question's YES is not on this one's.
@@ -377,6 +403,8 @@ void ResetForTest() {
   g_looked = 0;
   g_covered = g_dark = false;
   g_dirty = false;
+  g_state = 0;
+  g_theirs = nullptr;
   g_platform = {};
 }
 

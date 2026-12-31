@@ -2,7 +2,9 @@
 #include "tablet/volume_pc.h"
 
 #include <windows.h>
+#include <psapi.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <ctime>
@@ -115,12 +117,26 @@ void StartModerator() {
       site.Follow();
     }).detach();
   };
+  p.otherTabs = []() -> const std::uint64_t* {
+    if (GetModuleHandleA("EchoTablet.dll") != nullptr) return nullptr;
+    // A mod whose tablet page can bear our parts has this export: the names of its own tabs.
+    HMODULE all[1024];
+    DWORD bytes = 0;
+    if (!K32EnumProcessModules(GetCurrentProcess(), all, sizeof(all), &bytes)) return nullptr;
+    const std::size_t n = std::min<std::size_t>(bytes / sizeof(HMODULE), 1024);
+    for (std::size_t i = 0; i < n; ++i)
+      if (const FARPROC f = GetProcAddress(all[i], "EVR_SharesTablet")) return reinterpret_cast<const std::uint64_t* (*)()>(f)();
+    return nullptr;
+  };
   p.read = [] { return Read(kModerator); };
   p.save = &Save<kModerator>;
   evr_moderator::Start();
 }
 
 }  // namespace
+
+/// For another tablet mod: a tab of its own may have the place of our MOD tab.
+extern "C" __declspec(dllexport) int EVR_ModeratorTab() { return evr_moderator::TabState(); }
 
 void RegisterPc() {
   evr::RegisterResourceTransform(evr::Symbol64("CR15ButtonInteractCR"), kTableLevel, &ServeTable, nullptr, "tablet volume buttons");

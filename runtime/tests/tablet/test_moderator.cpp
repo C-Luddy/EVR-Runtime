@@ -569,6 +569,7 @@ TEST(ModeratorTab, Words) {
 
 // ---- the page ----
 
+constexpr std::uint64_t kTheirTab = evr::Symbol64("another_mods_tab");
 ui::Canvas RootPage() {
   ui::Canvas c;
   ui::detail::Put<std::uint32_t>(c.header.data() + 20, 1024), ui::detail::Put<std::uint32_t>(c.header.data() + 24, 768);
@@ -586,7 +587,8 @@ constexpr std::size_t kHead = 56, kRow = 296;
 constexpr std::uint64_t kSwipe = 0x556819fa696d48c4ULL, kPlayer = 0xbedd89349a5c23f1ULL, kElsewhere = 0x0e3444a528a0ff05ULL;
 std::vector<unsigned char> Table() {
   const std::pair<std::uint64_t, std::uint64_t> rows[] = {{kSwipe, kRootActor},       {77, kPlayer},            {kStockTab, kRootActor},
-                                                          {kStockTab + 1, kRootActor}, {kStockTab + 2, kRootActor}, {kStockTab + 3, kRootActor}, {78, kElsewhere}};
+                                                          {kStockTab + 1, kRootActor}, {kStockTab + 2, kRootActor}, {kStockTab + 3, kRootActor}, {78, kElsewhere},
+                                                          {kTheirTab, kRootActor}};
   const std::uint64_t n = std::size(rows), bytes = n * kRow;
   std::vector<unsigned char> t(kHead + bytes);
   std::memcpy(&t[8], &bytes, 8), std::memcpy(&t[40], &n, 8), std::memcpy(&t[48], &n, 8);
@@ -885,6 +887,40 @@ TEST(ModeratorTablet, ClosingGivesTheGamesPageBack) {
   for (std::size_t i = t.all - Boxes().size(); i < t.all; ++i) EXPECT_NE(t.reasons[i], 0);
 }
 
+/// The tab of another tablet mod beside ours.
+TEST(ModeratorTablet, AnotherModsTab) {
+  Tablet t;
+  const std::uint64_t theirs = kTheirTab;
+  g_platform.otherTabs = []() -> const std::uint64_t* {
+    static const std::uint64_t tabs[] = {kTheirTab, 0};
+    return tabs;
+  };
+  auto page = RootPage();  // not the seven elements of the game's
+  const auto bytes = ui::Encode(page);
+  const void* out = nullptr;
+  std::uint64_t size = 0;
+  ASSERT_TRUE(ServePage(bytes.data(), bytes.size(), &out, &size, nullptr));
+  delete[] static_cast<const unsigned char*>(out);
+  EXPECT_EQ(TabState(), 0);
+  t.Up(true), t.Frame(), t.Reply(kRoom);
+  EXPECT_EQ(TabState(), 1);
+  ASSERT_TRUE(t.Press(Button::kTab));
+  t.Reply(kRoom);
+  EXPECT_EQ(TabState(), 2);
+  EXPECT_EQ(t.reasons[0], 0x4000);
+  EXPECT_EQ(t.reasons[7], 0) << "it can be pressed while our page is open";
+  t.Event(theirs, "delegate_OnFullyDepressed"), t.Event(theirs, "delegate_OnRelease"), t.Frame();
+  EXPECT_FALSE(t.Shown("Bob"));
+  EXPECT_TRUE(t.Shown("MOD"));
+  EXPECT_EQ(TabState(), 1);
+  EXPECT_EQ(t.Alpha(4), 1.0f);
+  t.Up(false);
+  for (int i = 0; i < 30; ++i) t.Frame(1000);
+  t.Up(true), t.Frame();
+  EXPECT_FALSE(t.Shown("MOD")) << "it waits for a fresh answer";
+  EXPECT_EQ(TabState(), 1) << "the other mod's tab does not flash up in its place";
+}
+
 /// One looks past the tablet and back: the page stays as it was, and the game's own never comes through.
 TEST(ModeratorTablet, ALookAway) {
   Tablet t;
@@ -963,6 +999,26 @@ TEST(ModeratorTablet, StaysAway) {
   EXPECT_GT(size, page.size());
   delete[] static_cast<const unsigned char*>(out);
   EXPECT_FALSE(ServePage("short", 5, &out, &size, nullptr));
+  // A tablet mod that counts the page's elements keeps it as it made it.
+  g_platform.otherTabs = []() -> const std::uint64_t* { return nullptr; };
+  auto real = RootPage();
+  ui::ElementSpec extra;
+  extra.offsets = {0, 0, 10, 10};
+  for (extra.name = 5; real.elements.size() < 7; ++extra.name) ui::Append(&real, extra);
+  ui::RefreshLayout(&real), ui::RefreshHeaderCounts(&real);
+  const auto games = ui::Encode(real);
+  ASSERT_TRUE(ServePage(games.data(), games.size(), &out, &size, nullptr)) << "loaded, but the page is the game's";
+  delete[] static_cast<const unsigned char*>(out);
+  auto more = real;
+  ui::Append(&more, extra), ui::RefreshLayout(&more), ui::RefreshHeaderCounts(&more);
+  const auto theirs = ui::Encode(more);
+  EXPECT_FALSE(ServePage(theirs.data(), theirs.size(), &out, &size, nullptr));
+  g_platform.otherTabs = []() -> const std::uint64_t* {
+    static const std::uint64_t none[] = {0};
+    return none;
+  };
+  ASSERT_TRUE(ServePage(theirs.data(), theirs.size(), &out, &size, nullptr));
+  delete[] static_cast<const unsigned char*>(out);
   const auto table = Table();
   ASSERT_TRUE(ServeTable(table.data(), table.size(), &out, &size, nullptr));
   delete[] static_cast<const unsigned char*>(out);
