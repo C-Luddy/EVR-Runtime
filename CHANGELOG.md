@@ -14,6 +14,11 @@ Every release of EVR-Runtime, newest first. "Beta" is the DevTest channel, "stab
   on a Quest 3 with an earlier build, not yet with this one.
 - What a script can and can't do: docs/MAP-SCRIPTS.md.
 
+**Test channels (PC and Quest)**
+- The line at the bottom right of the main menu names the channel you are really on, for example ALPHA. It said BETA for every
+  test channel.
+- A test build installed by hand gets the updates of its own channel, not beta's, until a server names another one.
+
 ## 1.0.13 beta (2026-12-31)
 
 **Fixes (PC and Quest)**
