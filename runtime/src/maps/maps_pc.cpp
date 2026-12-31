@@ -47,36 +47,10 @@ int AllowLevel(std::uint64_t level) { return AllowReplacement(level) ? 1 : 0; }
 
 }  // namespace
 
-// The Map Editor's loader (EchoVR-Map-Editor loader/echo_editor_loader.dll): it does all its work in DllMain, finding
-// the maps through ECHO_EDITOR_MAPS. Used in place of EvrMapLoader when the release carries it; never both, as they
-// hook the same functions.
-bool StartEditorLoader(const std::wstring& dll, const std::wstring& root) {
-  const std::wstring maps = root + L"\\maps";
-  SetEnvironmentVariableW(L"ECHO_EDITOR_MAPS", maps.c_str());
-  evr::Log(evr::LogLevel::Info, "[EVR.MAPS] echo_editor_loader.dll starting, maps in %s (its log: echo_editor_loader.log)",
-           Narrow(maps).c_str());
-  if (LoadLibraryExW(dll.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH) == nullptr) {
-    evr::Log(evr::LogLevel::Warning, "[EVR.MAPS] echo_editor_loader.dll did not load (Windows error %lu): stock levels only",
-             GetLastError());
-    return false;
-  }
-  g_version = "editor-loader";
-  return true;
-}
-
 bool Start(bool server) {
   const std::wstring release = ModuleDir(SelfModule());  // plugins\versions\<ver>
   const std::wstring exe = ModuleDir(nullptr);            // bin\win10
   if (release.empty() || exe.empty()) return false;
-  {
-    const std::wstring root = exe + L"\\plugins\\echomaps";
-    const std::wstring editor = release + L"\\echo_editor_loader.dll";
-    if (GetFileAttributesW(editor.c_str()) != INVALID_FILE_ATTRIBUTES) {
-      CreateDirectoryW(root.c_str(), nullptr);
-      CreateDirectoryW((root + L"\\maps").c_str(), nullptr);
-      return StartEditorLoader(editor, root);
-    }
-  }
   const std::wstring dll = release + L"\\EvrMapLoader.dll";
   if (GetFileAttributesW(dll.c_str()) == INVALID_FILE_ATTRIBUTES) {
     evr::Log(evr::LogLevel::Info, "[EVR.MAPS] no EvrMapLoader.dll in this release: stock levels only");

@@ -15,7 +15,8 @@ nlohmann::json Pack() {
           {"season", {{"from", "12-01"}, {"to", "01-07"}}},
           {"files", {{kSet + "manifests/48037dc70b0ecab2", f}, {kSet + "packages/48037dc70b0ecab2_1", f},
                      {kSet + "manifests/f1125a8b2192945f", f}, {kSet + "packages/f1125a8b2192945f_0", f},
-                     {"lib/arm64-v8a/lib0123456789abcdef.so", f}, {"afk/season.xmas", {{"sha256", kSha}, {"size", 0}}}}}};
+                     {"lib/arm64-v8a/lib0123456789abcdef.so", {{"sha256", std::string(kReviewedLibraries[0])}, {"size", 5}}},
+                     {"afk/season.xmas", {{"sha256", kSha}, {"size", 0}}}}}};
 }
 bool Parse(const nlohmann::json& j, Content* c) {
   std::string error;
@@ -34,10 +35,10 @@ TEST(CdnContent, Names) {
 
 TEST(CdnContent, Members) {
   for (const char* n : {"pack.json", "data/rad15/android/manifests/f1125a8b2192945f", "data/rad15/android/packages/48037dc70b0ecab2_12",
-                        "lib/arm64-v8a/lib0123456789abcdef.so", "afk/decals.bin", "afk/season.xmas"})
+                        "lib/arm64-v8a/lib0123456789abcdef.so", "scripts/0123456789abcdef.ecsp", "afk/decals.bin", "afk/season.xmas"})
     EXPECT_TRUE(IsContentMember(n)) << n;
   for (const char* n : {"afk/../x", "afk/", "/afk/x", "lib/arm64-v8a/libr15.so", "lib/arm64-v8a/lib0123456789ABCDEF.so", "lib/x86/lib0123456789abcdef.so",
-                        "data/rad15/android/manifests/../x", "evr_cdn.json", "files/" , "classes.dex"})
+                        "data/rad15/android/manifests/../x", "evr_cdn.json", "files/" , "scripts/0123456789abcdef.so", "scripts/x.ecsp", "scripts/../0123456789abcd.ecsp", "classes.dex"})
     EXPECT_FALSE(IsContentMember(n)) << n;
   EXPECT_EQ("", SetMember("data/rad15/win10/manifests/f1125a8b2192945f"));
 }
@@ -86,6 +87,7 @@ TEST(CdnContent, RefusesABadPack) {
     j["files"].erase(kSet + "manifests/48037dc70b0ecab2");
     j["files"].erase(kSet + "packages/48037dc70b0ecab2_1");
   });
+  bad("a compiled script that is not on the list", [&](auto& j) { j["files"]["lib/arm64-v8a/lib0123456789abcdef.so"] = f; });
   bad("own packages above 0 without a base", [](auto& j) { j.erase("base_manifest_sha256"); });
   bad("order", [](auto& j) { j["order"] = -1; });
   bad("with a manifest it lacks", [](auto& j) { j["with"] = {{"combat", {"0000000000000001"}}}; });
@@ -94,6 +96,12 @@ TEST(CdnContent, RefusesABadPack) {
   bad("package 01", [&](auto& j) { j["files"][kSet + "packages/48037dc70b0ecab2_01"] = f; });
   std::string error;
   EXPECT_FALSE(ParseContent("not json", &c, &error));
+}
+
+TEST(CdnContent, ReviewedLibraries) {
+  for (const std::string_view one : kReviewedLibraries) EXPECT_TRUE(IsSha256Hex(std::string(one))) << one;
+  EXPECT_FALSE(IsReviewedLibrary(""));
+  EXPECT_FALSE(IsReviewedLibrary(kSha));
 }
 
 TEST(CdnContent, Season) {

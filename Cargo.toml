@@ -1,9 +1,14 @@
 [workspace]
 resolver = "2"
-members = ["crates/evr-manifest", "crates/evr-updater", "crates/evr-sign", "crates/evr-loader", "crates/evr-loader-quest", "crates/evr-http-quest"]
+members = ["crates/evr-manifest", "crates/evr-updater", "crates/evr-sign", "crates/evr-loader", "crates/evr-loader-quest", "crates/evr-http-quest",
+    "third_party/echoconstruct/loader/script-check"]
+
+# The script checker: a number that overflows is a refusal, never a wrapped size.
+[profile.release.package.script-check]
+overflow-checks = true
 
 [workspace.package]
-version = "1.0.10"
+version = "1.0.11"
 edition = "2021"
 license-file = "LICENSE"
 

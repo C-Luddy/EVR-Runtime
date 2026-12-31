@@ -2,7 +2,7 @@
 
 Always on. The engine loads a script (`lib<16 hex>.so`) with `dlopen`; that one import slot of `libr15.so` is swapped. The loader is
 asked first (`EvrFind`): installed version, then the CDN packs in use, each file checked against its sha256 and copied to the app's
-private folder under its own name. Nobody has it: the APK's, as before. Test: `runtime/quest/tests/kit_test.cpp` (device or emulator).
+private folder under its own name. A pack's own script that comes as data goes to `features/mapscripts` before that. Nobody has it: the APK's, as before. Test: `runtime/quest/tests/kit_test.cpp` (device or emulator).
 
 ## Edits inside scripts (`script_patches`, needs `evr-on-scriptpatches`)
 Right after a script is opened, before the game runs any of it, single code words are replaced: the early-quit nodes (rules in

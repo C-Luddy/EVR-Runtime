@@ -10,7 +10,8 @@
 
 namespace evr_maps {
 
-/// Loads EvrMapLoader.dll and starts it. On a client the lobby's replacement (Christmas) loads only where the game server
+/// Loads EvrMapLoader.dll and starts it. It is the only map loader: it decides which scripts of a map may run
+/// (docs/MAP-SCRIPTS.md), so nothing may stand in for it. On a client the lobby's replacement (Christmas) loads only where the game server
 /// hosts it (maps/lobby_ask.h); a dedicated server (`server`) loads what it has. False (logged): no map loads and the game runs its stock levels.
 bool Start(bool server);
 

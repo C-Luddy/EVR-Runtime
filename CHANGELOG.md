@@ -3,6 +3,17 @@
 Every release of EVR-Runtime, newest first. "Beta" is the DevTest channel, "stable" is Main. The current stable release is
 1.0.1: everything above it is new for stable players.
 
+## 1.0.11 beta (unreleased)
+
+**Maps**
+- A map's own scripts are data that is checked before the game sees it. Map files with programs (DLLs) don't load any more;
+  their makers export them again. The Christmas lobby and Echo Combat go on working.
+- PC: a map that can't be loaded says why. If its level isn't one of the game's own, the game then closes instead of crashing.
+- PC: a map can't fill the disk while it is unpacked.
+- Quest: content packs bring only compiled scripts that are on a fixed list, and may hold scripts as checked data. Tried
+  on a Quest 3 with an earlier build, not yet with this one.
+- What a script can and can't do: docs/MAP-SCRIPTS.md.
+
 ## 1.0.10 beta (2026-12-29)
 
 **Fixes (Quest)**

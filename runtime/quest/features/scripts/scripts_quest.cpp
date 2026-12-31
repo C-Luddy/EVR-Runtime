@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstring>
 
+#include "features/mapscripts/mapscripts_quest.h"
 #include "hook/import_hook.h"
 #include "log/log.h"
 
@@ -36,6 +37,8 @@ void* Open(const char* path, int flags) {
     const FindFn find = g_refused.load() ? nullptr : g_find.load();
     const std::string name = ScriptName(path);
     if (find && !name.empty()) {
+        bool refused = false;
+        if (void* program = mapscripts::Open(name, &refused); program || refused) return program;
         char at[1024] = {};
         const std::size_t n = find(name.c_str(), reinterpret_cast<unsigned char*>(at), sizeof at);
         if (n > 0 && n < sizeof at) {

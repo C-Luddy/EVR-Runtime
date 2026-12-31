@@ -1,7 +1,8 @@
 # The CDN's test program for the device (README.md "Tests"). Included by runtime/quest/CMakeLists.txt with the other tests.
 find_package(Threads REQUIRED)
-add_executable(cdn_test cdn_test.cpp ../cdn_packs_quest.cpp ../cdn_terminal_quest.cpp ../../uitext/uitext_quest.cpp)
-target_link_libraries(cdn_test PRIVATE evr_quest_cdn_store Threads::Threads)
+add_executable(cdn_test cdn_test.cpp ../cdn_packs_quest.cpp ../cdn_terminal_quest.cpp ../../uitext/uitext_quest.cpp
+    ../../mapscripts/mapscripts_quest.cpp)
+target_link_libraries(cdn_test PRIVATE evr_quest_cdn_store evr_quest_script_host Threads::Threads)
 foreach(lib r15 vrapi)
     add_library(cdn_standin_${lib} SHARED standin_r15.cpp)
     set_target_properties(cdn_standin_${lib} PROPERTIES PREFIX "" OUTPUT_NAME "lib${lib}"

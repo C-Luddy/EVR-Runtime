@@ -13,3 +13,5 @@ crate-type = ["staticlib", "rlib"]
 # Same ureq line the updater already pins in Cargo.lock.
 ureq = { version = "2", default-features = false, features = ["tls"] }
 sha2.workspace = true
+# In here because the Quest runtime links one Rust library: two would each bring Rust's own.
+script-check = { path = "../../third_party/echoconstruct/loader/script-check" }

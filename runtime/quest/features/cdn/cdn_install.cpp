@@ -16,6 +16,7 @@
 #include "features/cdn/cdn_redirect.h"
 #include "features/combat/content_switch.h"
 #include "features/maps/maps_quest.h"
+#include "features/mapscripts/mapscripts_quest.h"
 #include "game/switches.h"
 #include "platform/platform.h"
 
@@ -74,6 +75,7 @@ void Prepare(const std::string& root) {
         u = InUse{};
     }
     const std::size_t files = u.data.size(), side = u.side.size(), packs = u.packs.size();
+    mapscripts::Use(u.programs);
     if (SetInUse(std::move(u)))
         Log(LogLevel::Info, "[EVR.CDN] ready: %zu packs, %zu data files, %zu side files, %zu textures, %zu items, %zu release cosmetics, %zu fixes", packs,
             files, side, n.textures, n.items, n.chassis, n.fixes);

@@ -109,6 +109,14 @@ struct PackJson {
     files: HashMap<String, PackFile>,
 }
 
+/// The compiled libraries a pack may bring, by the sha256 of the whole file (docs/MAP-SCRIPTS.md). Built into the signed
+/// loader: nothing in the shared folder can add to it. The runtime has the same list (runtime/src/cdn/cdn_content.h).
+fn is_reviewed_library(sha256: &str) -> bool {
+    static LIST: std::sync::OnceLock<HashSet<&'static str>> = std::sync::OnceLock::new();
+    LIST.get_or_init(|| include_str!("../../../keys/pack_libraries.inc").lines().filter_map(|l| l.split('"').nth(1)).collect())
+        .contains(sha256.to_ascii_lowercase().as_str())
+}
+
 /// One unpacked CDN pack in use: `cdn/packs/<sha256>/`.
 pub struct Pack {
     pub sha256: String,
@@ -117,8 +125,15 @@ pub struct Pack {
 }
 
 impl Pack {
-    /// `only`: the libraries it may hand out, by name; nothing else of the pack then.
-    fn open(root: &Path, sha: &str, json_sha: Option<&str>, only: Option<&[&str]>) -> Result<Self, String> {
+    /// `only`: the libraries it may hand out, by name; nothing else of the pack then. `reviewed`: whether a library with
+    /// this sha256 may run. A pack with any other is not used at all: its data goes with its scripts.
+    fn open(
+        root: &Path,
+        sha: &str,
+        json_sha: Option<&str>,
+        only: Option<&[&str]>,
+        reviewed: &dyn Fn(&str) -> bool,
+    ) -> Result<Self, String> {
         if !is_sha256(sha) {
             return Err("bad pack name".into());
         }
@@ -133,6 +148,9 @@ impl Pack {
         }
         if let Some(bad) = j.files.keys().find(|p| m::check_path(p).is_err()) {
             return Err(format!("unsafe path {bad:?}"));
+        }
+        if let Some((name, _)) = j.files.iter().find(|(p, f)| p.ends_with(".so") && !reviewed(&f.sha256)) {
+            return Err(format!("{name} is a compiled library this version does not know"));
         }
         let mut files = j.files;
         if let Some(only) = only {
@@ -157,6 +175,10 @@ impl Pack {
 
 /// The packs `cdn/cdn.json` says are in use, highest priority first. `notes` says why one was passed over.
 pub fn packs_in_use(root: &Path, notes: &mut Vec<String>) -> Vec<Pack> {
+    packs_with(root, notes, &is_reviewed_library)
+}
+
+pub(crate) fn packs_with(root: &Path, notes: &mut Vec<String>, reviewed: &dyn Fn(&str) -> bool) -> Vec<Pack> {
     let Some(raw) = read_capped(&root.join("cdn").join("cdn.json"), MAX_JSON) else { return Vec::new() };
     let Ok(j) = serde_json::from_slice::<serde_json::Value>(&raw) else {
         notes.push("cdn.json unreadable: no packs".into());
@@ -176,7 +198,7 @@ pub fn packs_in_use(root: &Path, notes: &mut Vec<String>) -> Vec<Pack> {
         }
         // Anything but a list there means none of its files.
         let only = e.get("only").map(|o| o.as_array().into_iter().flatten().filter_map(|n| n.as_str()).collect::<Vec<_>>());
-        match Pack::open(root, sha, want, only.as_deref()) {
+        match Pack::open(root, sha, want, only.as_deref(), reviewed) {
             Ok(p) => out.push(p),
             Err(e) => notes.push(format!("pack {:.12} not used: {e}", sha.escape_debug().to_string())),
         }

@@ -3,7 +3,8 @@
 //   pack.json                              what it is, what it was built on, when it is in season, every file's sha256
 //   data/rad15/android/manifests/<hash>    changed manifests (named in base_manifest_sha256 or "with") or whole new ones
 //   data/rad15/android/packages/<hash>_<n> the packages those bring
-//   lib/arm64-v8a/lib<hash>.so             scripts
+//   lib/arm64-v8a/lib<hash>.so             compiled scripts: only those of keys/pack_libraries.inc (docs/MAP-SCRIPTS.md)
+//   scripts/<hash>.ecsp                    a map's own scripts, as data (runtime/quest/features/mapscripts)
 //   afk/<name>                             side files of the combat layer
 // PC ignores these names (cdn_manifest.h KindOf). Tests: tests/cdn/test_cdn_content.cpp.
 #pragma once
@@ -12,6 +13,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -57,9 +59,30 @@ inline bool IsLibName(const std::string& file) {  // "lib<16 hex>.so", or the Qu
   return file.size() == 22 && file.rfind("lib", 0) == 0 && file.compare(19, 3, ".so") == 0 && ParseHex64(file.substr(3, 16), &h);
 }
 
+/// The compiled libraries a pack may bring. The loader has the same list and refuses such a pack too
+/// (crates/evr-updater/src/loose.rs).
+inline constexpr std::string_view kReviewedLibraries[] = {
+#include "../../../keys/pack_libraries.inc"
+};
+
+inline bool IsReviewedLibrary(const std::string& sha256) {
+  for (const std::string_view one : kReviewedLibraries)
+    if (one == sha256) return true;
+  return false;
+}
+
+/// Tests only: another rule than the list, for packs made up by a test.
+inline bool (*g_reviewedLibrary)(const std::string& sha256) = &IsReviewedLibrary;
+
+inline bool IsProgramMember(const std::string& name) {  // "scripts/<16 hex>.ecsp"
+  std::uint64_t h = 0;
+  return name.size() == 29 && name.rfind("scripts/", 0) == 0 && name.compare(24, 5, ".ecsp") == 0 && ParseHex64(name.substr(8, 16), &h);
+}
+
 inline bool IsContentMember(const std::string& name) {
   if (name == kContentIndex || !SetMember(name).empty()) return true;
   if (name.rfind(kContentLib, 0) == 0) return IsLibName(name.substr(std::string(kContentLib).size()));
+  if (IsProgramMember(name)) return true;
   return name.rfind("afk/", 0) == 0 && SafePath(name);
 }
 
@@ -149,6 +172,8 @@ inline bool ParseContent(const std::string& text, Content* out, std::string* err
     file.sha256 = Lower(Text(f, "sha256"));
     file.size = f["size"].get<std::uint64_t>();
     if (!IsSha256Hex(file.sha256)) return *error = "file " + name.substr(0, 80), false;
+    if (name.rfind(kContentLib, 0) == 0 && !g_reviewedLibrary(file.sha256))
+      return *error = "a compiled library this version does not know: " + name.substr(0, 80), false;
     c.files[name] = file;
     const std::string member = SetMember(name);
     std::string hash;
