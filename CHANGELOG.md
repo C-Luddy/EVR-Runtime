@@ -3,7 +3,7 @@
 Every release of EVR-Runtime, newest first. "Beta" is the DevTest channel, "stable" is Main. The current stable release is
 1.0.1: everything above it is new for stable players.
 
-## 1.0.12 beta (not released yet)
+## 1.0.12 beta (2026-12-31)
 
 **New**
 - PC and Quest: a MOD tab on the tablet, for moderators only: who is in the lobby, INFO, kick, server mute and suspend. It shows once
